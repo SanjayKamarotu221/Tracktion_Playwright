@@ -8,10 +8,14 @@ readonly Entertitle = this.page.locator("//input[@id='ai-title']");
 readonly EnterTestOps_Project = this.page.locator("//input[@id='ai-project']");
 readonly selectTestOps_Project = this.page.locator("//button[text()='TestOps_Project']");
 readonly Enterassigne = this.page.locator("//input[@id='ai-assignee']");
+readonly EnterGRPassigne = this.page.locator("//input[@id='ai-group']");
 readonly selecttheAssigne =this.page.locator("//button[text()='Sanjay Kamarotu (Member)']");
+readonly selecttheGRPAssigne =this.page.locator("//button[text()='Test GRP S (2 members)']");
 readonly noEndDateRadio = this.page.getByRole('radio', { name: 'No end date' });
 readonly selectPriority = this.page.getByRole('combobox',{name:'Priority '});
-readonly Clickoncreate = this.page.getByRole('button',{name:'Create'});;
+readonly Clickoncreate = this.page.getByRole('button',{name:'Create'});
+readonly ClickonGroup = this.page.locator("//button[text()='Group']");
+
 
 
 async VerifynewactionPopup() {
@@ -51,6 +55,18 @@ async Selectpriority() {
 
 async Clickoncreatebutton() {
   await this.Clickoncreate.click();
+}
+
+async SelectGRP() {
+  await this.ClickonGroup.click();
+}
+
+
+async SelectGRPAssigne(){
+
+    await this.EnterGRPassigne.fill("Test GRP S (2 members)");
+    await this.selecttheGRPAssigne.click();
+
 }
 
 }

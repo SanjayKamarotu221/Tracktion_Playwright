@@ -5,7 +5,7 @@ import path from 'path';
 type Shot = { name: string; base64: string };
 type Row = { project: string; title: string; status: string; duration: number; shots: Shot[] };
 
-// Title lo < > unte HTML break avvakunda
+// Title < > HTML not break 
 function esc(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
@@ -20,7 +20,7 @@ class MyReporter implements Reporter {
   onTestEnd(test: TestCase, result: TestResult) {
     console.log(`END: ${test.title} -> ${result.status}`);
 
-    // test.info().attach(...) tho attach chesina screenshots ikkada untayi
+    // test.info().attach(...) screenshots 
     const shots: Shot[] = result.attachments
       .filter((a) => a.contentType === 'image/png' && a.body)
       .map((a) => ({ name: a.name, base64: a.body!.toString('base64') }));
