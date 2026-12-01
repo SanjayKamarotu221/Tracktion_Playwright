@@ -56,7 +56,7 @@ export function withActionScreenshots(rawPage: Page): Page {
       const image = await rawPage.screenshot();
       await test.info().attach(`${++step}. ${label}`, { body: image, contentType: 'image/png' });
     } catch {
-      // screenshot fail ayina original error ni hide cheyyakudadu
+      
     }
   };
 
