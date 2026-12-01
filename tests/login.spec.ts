@@ -12,5 +12,5 @@ test.describe('Tracktion - Login',{tag:'@smoke'}, () => {
     await loginPage.open();
     await loginPage.login(validUser.email, validUser.password);
     await dashboardPage.logout();
-  });
+      });
 });
