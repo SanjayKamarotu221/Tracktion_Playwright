@@ -3,11 +3,13 @@ import { LoginPage } from '../pages/LoginPage';
 import { DashboardPage } from '../pages/DashboardPage';
 import { NewActionItemPop } from '../pages/NewActionItemPopup';
 import { withActionScreenshots } from '../utils/actionScreenshots';
+import { ProjectsPage } from '../pages/ProjectsPage';
 
 type Pages = {
   loginPage: LoginPage;
   dashboardPage: DashboardPage;
   newactionitem: NewActionItemPop;
+  projectsPage: ProjectsPage;
 };
 
 export const test = base.extend<Pages>({
@@ -27,6 +29,10 @@ export const test = base.extend<Pages>({
   newactionitem: async ({ page }, use) => {
     await use(new NewActionItemPop(page));
   },
+
+  projectsPage: async ({ page }, use) => {
+  await use(new ProjectsPage(page));
+},
 });
 
 export { expect } from '@playwright/test';

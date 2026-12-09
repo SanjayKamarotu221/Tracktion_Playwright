@@ -9,3 +9,8 @@ export const validUser = {
   get email() { return required('USER_EMAIL'); },
   get password() { return required('USER_PASSWORD'); },
 };
+
+export const adminUser = {
+  get email() { return required('ADMIN_EMAIL'); },
+  get password() { return required('ADMIN_PASSWORD'); },
+};
