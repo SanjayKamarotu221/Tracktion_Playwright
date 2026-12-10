@@ -3,6 +3,7 @@ import { Locator, expect, TestInfo } from "@playwright/test";
 import { BasePage } from "./BasePage";
 
 export class ProjectsPage extends BasePage {
+
   // ---------- Locators ----------
 
   readonly projectsMenu: Locator = this.page.getByRole("link", {
@@ -81,6 +82,8 @@ export class ProjectsPage extends BasePage {
     await expect(this.selectedProjectHeading(projectName)).toBeVisible();
   }
 
+  // Admin: Verify Health update controls are available
+
   async verifyProjectUpdateHealthVisible() {
     await expect(this.projectUpdateHealthHeading).toBeVisible();
     await expect(this.healthDropdown).toBeVisible();
@@ -99,6 +102,30 @@ export class ProjectsPage extends BasePage {
       this.page.getByText(comment, { exact: true })
     ).toBeVisible();
   }
+
+  // Employee: Verify permitted Progress Update actions
+
+  async verifyEmployeeProjectUpdatePermissions() {
+    // Progress Updates section should be visible
+    await expect(this.projectUpdateHealthHeading).toBeVisible();
+
+    // Employee can view existing updates
+    await expect(
+      this.page.getByText(
+        "Testing Project Update Health status change by Admin.",
+        { exact: true }
+      )
+    ).toBeVisible();
+
+    // Employee can post comments or updates
+    await expect(this.updateComment).toBeVisible();
+    await expect(this.postUpdatesButton).toBeVisible();
+
+    // Employee cannot change Health status
+    await expect(this.healthDropdown).toBeHidden();
+  }
+
+  // ---------- Health Status Mapping ----------
 
   private getHealthValue(status: string): string {
     const healthStatuses: Record<string, string> = {
@@ -120,12 +147,28 @@ export class ProjectsPage extends BasePage {
 
   // ---------- Screenshot ----------
 
-  async captureProjectHealthScreenshot(testInfo: TestInfo) {
-    await testInfo.attach("project-health-updated", {
-      body: await this.page.screenshot({
-        fullPage: true,
-      }),
-      contentType: "image/png",
-    });
-  }
+  
+async captureProjectHealthScreenshot(testInfo: TestInfo) {
+  // Wait until the project details are visible
+  await expect(this.selectedProjectHeading("projects or testing v5fs0k"))
+    .toBeVisible();
+
+  // Wait until Progress Updates section is loaded
+  await expect(this.projectUpdateHealthHeading).toBeVisible();
+
+  // Wait until the loading indicator disappears, if present
+  await expect(
+    this.page.getByText("Loading...", { exact: true })
+  ).toBeHidden();
+
+  // Capture screenshot after page is ready
+  await testInfo.attach("project-details-loaded", {
+    body: await this.page.screenshot({
+      fullPage: true,
+      animations: "disabled",
+    }),
+    contentType: "image/png",
+  });
+}
+
 }

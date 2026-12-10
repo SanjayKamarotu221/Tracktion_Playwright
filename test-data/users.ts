@@ -14,3 +14,13 @@ export const adminUser = {
   get email() { return required('ADMIN_EMAIL'); },
   get password() { return required('ADMIN_PASSWORD'); },
 };
+
+export const employeeUser = {
+  get email() { return required('EMPLOYEE_EMAIL'); },
+  get password() { return required('EMPLOYEE_PASSWORD'); },
+};
+
+export const managerUser = {
+  get email() { return required('MANAGER_EMAIL'); },
+  get password() { return required('MANAGER_PASSWORD'); },
+};
