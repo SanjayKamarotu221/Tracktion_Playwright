@@ -1,11 +1,13 @@
 
 import { test, expect } from "../fixtures/test-fixtures";
-import { managerUser } from "../test-data/users";
+import { managerUser, hasCredentials } from "../test-data/users";
 
 test("Manager can view and post Project Updates", async (
   { loginPage, projectsPage },
   testInfo
 ) => {
+  test.skip(!hasCredentials("MANAGER"), "MANAGER_EMAIL / MANAGER_PASSWORD not set");
+
   // Step 1: Open Login page
   await loginPage.open();
 

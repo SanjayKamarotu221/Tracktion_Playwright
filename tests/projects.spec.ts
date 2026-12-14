@@ -1,12 +1,15 @@
 
 import { test } from "../fixtures/test-fixtures";
-import { adminUser } from "../test-data/users";
+import { ProjectsPage } from "../pages/ProjectsPage";
+import { adminUser, hasCredentials } from "../test-data/users";
 
 
 test("Admin can change Project Update Health status", async (
   { loginPage, projectsPage },
   testInfo
 ) => {
+  test.skip(!hasCredentials("ADMIN"), "ADMIN_EMAIL / ADMIN_PASSWORD not set");
+
   // Step 1: Login as Admin
   await loginPage.open();
   await loginPage.login(adminUser.email, adminUser.password);
@@ -23,8 +26,8 @@ test("Admin can change Project Update Health status", async (
   await projectsPage.verifyProjectUpdateHealthVisible();
 
   // Step 5: Update Health status and post comment
-  const comment =
-    "Testing Project Update Health status change by Admin.";
+  // Unique per run so the posted update can be found among earlier runs' updates
+  const comment = `${ProjectsPage.ADMIN_UPDATE_PREFIX} Run ${Date.now()}`;
 
   await projectsPage.postProjectUpdate("At Risk", comment);
 

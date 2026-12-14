@@ -32,6 +32,10 @@ export class ProjectsPage extends BasePage {
     exact: true,
   });
 
+  /** Prefix of the comment the Admin test posts; each run appends a timestamp. */
+  static readonly ADMIN_UPDATE_PREFIX =
+    "Testing Project Update Health status change by Admin.";
+
   // ---------- Project Locators ----------
 
   readonly selectedProjectHeading = (projectName: string): Locator =>
@@ -109,12 +113,11 @@ export class ProjectsPage extends BasePage {
     // Progress Updates section should be visible
     await expect(this.projectUpdateHealthHeading).toBeVisible();
 
-    // Employee can view existing updates
+    // Employee can view existing updates (the Admin test posts one per run)
     await expect(
-      this.page.getByText(
-        "Testing Project Update Health status change by Admin.",
-        { exact: true }
-      )
+      this.page
+        .getByText(ProjectsPage.ADMIN_UPDATE_PREFIX, { exact: false })
+        .first()
     ).toBeVisible();
 
     // Employee can post comments or updates

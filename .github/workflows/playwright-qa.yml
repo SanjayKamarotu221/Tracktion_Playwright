@@ -38,6 +38,17 @@ jobs:
           BASE_URL: ${{ secrets.BASE_URL }}
           USER_EMAIL: ${{ secrets.USER_EMAIL }}
           USER_PASSWORD: ${{ secrets.USER_PASSWORD }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          MANAGER_EMAIL: ${{ secrets.MANAGER_EMAIL }}
+          MANAGER_PASSWORD: ${{ secrets.MANAGER_PASSWORD }}
+          EMPLOYEE_EMAIL: ${{ secrets.EMPLOYEE_EMAIL }}
+          EMPLOYEE_PASSWORD: ${{ secrets.EMPLOYEE_PASSWORD }}
+          # Optional: Lead tests skip and Leadership falls back to Admin when these are unset
+          LEAD_EMAIL: ${{ secrets.LEAD_EMAIL }}
+          LEAD_PASSWORD: ${{ secrets.LEAD_PASSWORD }}
+          LEADERSHIP_EMAIL: ${{ secrets.LEADERSHIP_EMAIL }}
+          LEADERSHIP_PASSWORD: ${{ secrets.LEADERSHIP_PASSWORD }}
 
       - name: Upload Test Reports
         if: ${{ !cancelled() }}
