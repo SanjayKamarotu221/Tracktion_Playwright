@@ -15,6 +15,8 @@ export default defineConfig({
 
 reporter: [
     ['list'],
+    // In CI, also report each failure as an annotation on the GitHub run
+    ...(process.env.CI ? [['github'] as const] : []),
     ['html', { open: 'never' }],
     [
       'allure-playwright',
