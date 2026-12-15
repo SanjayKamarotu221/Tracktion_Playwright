@@ -11,9 +11,6 @@ test("Manager can view and post Project Updates", async (
   // Step 1: Open Login page
   await loginPage.open();
 
-  // Step 2: Check which account is being loaded
-  console.log("Manager account:", managerUser.email);
-
   // Step 3: Enter Manager email
   await loginPage.emailInput.fill(managerUser.email);
 
