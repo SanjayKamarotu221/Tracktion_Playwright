@@ -1,8 +1,6 @@
 import { test, expect } from '../fixtures/test-fixtures';
 import { DashboardPage, NO_PROJECT_OPTION } from '../pages/DashboardPage';
-import {
-  Credentials, adminUser, employeeUser, hasCredentials, leadUser, managerUser, superAdminUser,
-} from '../test-data/users';
+import {Credentials, adminUser, employeeUser, hasCredentials, leadUser, managerUser, superAdminUser,} from '../test-data/users';
 
 /**
  * Scenario: Filter dashboard by Project, No Project, and Group Name.
@@ -106,9 +104,7 @@ for (const data of ROLES) {
         total = await dashboardPage.verifySummaryConsistent();
         expect(total).toBeLessThanOrEqual(baselineTotal);
         expect(total, `there should be action items for group "${data.group}"`).toBeGreaterThan(0);
-        expect(await dashboardPage.sectionCount('Individual assignments'),
-          'a group filter leaves no individual assignments').toBe(0);
-      }).toPass({ timeout: 15_000 });
+        expect(await dashboardPage.sectionCount('Individual assignments'),'a group filter leaves no individual assignments').toBe(0);}).toPass({ timeout: 15_000 });
 
       await dashboardPage.showSection('Group assignments');
       const pageSize = await dashboardPage.pageSize();

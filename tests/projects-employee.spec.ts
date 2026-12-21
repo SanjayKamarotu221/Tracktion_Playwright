@@ -2,10 +2,8 @@
 import { test } from "../fixtures/test-fixtures";
 import { employeeUser, hasCredentials } from "../test-data/users";
 
-test("Employee can view and post Project Updates", async (
-  { loginPage, projectsPage },
-  testInfo
-) => {
+test("Employee can view and post Project Updates", async ({ loginPage, projectsPage }, testInfo) => {
+  
   test.skip(!hasCredentials("EMPLOYEE"), "EMPLOYEE_EMAIL / EMPLOYEE_PASSWORD not set");
 
   // Step 1: Login as Employee

@@ -27,75 +27,37 @@ const escapeRegex = (s: string) =>
   s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export class DashboardPage extends BasePage {
+  
   // ---------- Locators ----------
 
-  readonly accountMenu = this.page.getByRole("button", {
-    name: "Account menu",
-  });
-
-  readonly logoutMenuItem = this.page.getByRole("menuitem", {
-    name: "Logout",
-  });
-
-  readonly clickonnewactionbutton = this.page.getByRole("button", {
-    name: "+ New Action Item",
-  });
-
+  readonly accountMenu = this.page.getByRole("button", {name: "Account menu",});
+  readonly logoutMenuItem = this.page.getByRole("menuitem", {name: "Logout",});
+  readonly clickonnewactionbutton = this.page.getByRole("button", {name: "+ New Action Item",});
   // Filters panel
-  readonly filtersButton = this.page.getByRole("button", {
-    name: "Filters",
-    exact: true,
-  });
-
-  readonly filtersDoneButton = this.page.getByRole("button", {
-    name: "Done",
-    exact: true,
-  });
-
-  readonly clearFiltersButton = this.page.getByRole("button", {
-    name: "Clear filters",
-    exact: true,
-  });
-
+  readonly filtersButton = this.page.getByRole("button", {name: "Filters",exact: true,});
+  readonly filtersDoneButton = this.page.getByRole("button", {name: "Done",exact: true,});
+  readonly clearFiltersButton = this.page.getByRole("button", {name: "Clear filters",exact: true,});
   // Summary + list
   readonly main = this.page.getByRole("main");
-
   readonly itemsCountLabel = this.main.getByText(/^\d+ items?$/);
-
-  readonly itemsTable = this.page.getByRole("table", {
-    name: "Action items",
-  });
-
+  readonly itemsTable = this.page.getByRole("table", {name: "Action items", });
   // ---------- Bulk Update Locators ----------
-
-  readonly searchInput = this.page.getByRole("textbox", {
-    name: /^Search action items by title or ID/,
-  });
-
-  readonly bulkUpdateButton = this.main.getByRole("button", {
-    name: /^Bulk Update/,
-  });
-
-  readonly bulkUpdateDialog = this.page.getByRole("dialog", {
-    name: "Bulk Update",
-  });
-
-  readonly bulkUpdateStatus = this.bulkUpdateDialog.getByRole("combobox", {
-    name: "Status",
-  });
-
-  readonly bulkUpdatePriority = this.bulkUpdateDialog.getByRole("combobox", {
-    name: "Priority",
-  });
-
+  readonly searchInput = this.page.getByRole("textbox", {name: /^Search action items by title or ID/,});
+  readonly bulkUpdateButton = this.main.getByRole("button", {name: /^Bulk Update/,});
+  readonly bulkUpdateDialog = this.page.getByRole("dialog", {name: "Bulk Update",});
+  readonly bulkUpdateStatus = this.bulkUpdateDialog.getByRole("combobox", {name: "Status",});
+  readonly bulkUpdatePriority = this.bulkUpdateDialog.getByRole("combobox", {name: "Priority",});
   /** Text field in DD-MM-YYYY format. */
-  readonly bulkUpdateDueDate = this.bulkUpdateDialog.getByRole("textbox", {
-    name: "Due Date",
-  });
-
-  readonly submitBulkUpdateButton = this.bulkUpdateDialog.getByRole("button", {
-    name: /^Update \d+ items?$/,
-  });
+  readonly bulkUpdateDueDate = this.bulkUpdateDialog.getByRole("textbox", {name: "Due Date",});
+  readonly submitBulkUpdateButton = this.bulkUpdateDialog.getByRole("button", {name: /^Update \d+ items?$/,});
+  readonly VerifyPendingStatus =this.page.locator("(//div[@role='rowgroup']//div[@role='row']//select)[1]");
+  readonly Filterbutton =this.page.getByLabel('Filters');
+  readonly VerifyFilterPopUp =this.page.getByRole('heading',{name : 'Filters'});
+  readonly ProjectFilter =this.page.getByRole('combobox',{name:'Project'});
+  readonly GroupFilter =this.page.getByRole('combobox',{name:'Group'});
+  readonly FiltersDonebutton =this.page.getByRole('button',{name : 'Done'});
+  readonly TotalItems=this.page.locator("(//button[@aria-pressed='true']//p)[2]");
+ 
 
   /** "All" / "Assigned to me" / "I assigned" toggle above the tiles. */
   scopeButton(scope: "All" | "Assigned to me" | "I assigned"): Locator {
@@ -138,10 +100,7 @@ export class DashboardPage extends BasePage {
     });
   }
 
-  sectionTile(name: AssignmentSection): Locator {
-    return this.main.getByRole("button", {
-      name: new RegExp(`^${escapeRegex(name)} \\d+`),
-    });
+  sectionTile(name: AssignmentSection): Locator {return this.main.getByRole("button", {name: new RegExp(`^${escapeRegex(name)} \\d+`),});
   }
 
   // ---------- Actions ----------
@@ -480,4 +439,32 @@ export class DashboardPage extends BasePage {
 
     return total;
   }
+
+
+  async verifyPendingStatusForCreatedActionIteam(){
+
+    await this.page.waitForTimeout(2000);
+    await expect(this.VerifyPendingStatus).toHaveValue('PENDING');
+
+  }
+
+  async ClickOnfiltersbutton(){
+
+    await this.Filterbutton.click();
+    await expect(this.VerifyFilterPopUp).toBeVisible();
+
+  }
+
+
+  async ProjectFilterVerification(){
+
+    await this.ProjectFilter.selectOption('Testing edit');
+
+    await this.FiltersDonebutton.click();
+
+  }
+
+  
+
+
 }

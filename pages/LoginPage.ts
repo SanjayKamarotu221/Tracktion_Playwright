@@ -10,9 +10,7 @@ function maskEmail(email: string): string {
 export class LoginPage extends BasePage {
   // ---------- Locators original scripts ----------
   readonly logo: Locator = this.page.locator("//img[@src='/Logo.jpg']"); // XPath
-  readonly welcomeHeading: Locator = this.page.getByRole("heading", {
-    name: "Welcome back",
-  });
+  readonly welcomeHeading: Locator = this.page.getByRole("heading", { name: "Welcome back",});
   readonly emailInput: Locator = this.page.getByRole("textbox", {
     name: "email",
   });

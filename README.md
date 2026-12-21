@@ -119,3 +119,10 @@ utils/        Step screenshot after every action
 | `Dashboard did not load (app error): ... API is unreachable` | The QA backend dropped the request. Re-run, or use `--workers=1` |
 | Many tests skipped in CI                                   | Role secrets are missing. Add them and re-run the job    |
 | Failures only when running in parallel                     | The QA backend struggles under load. Use `--workers=1`   |
+
+## Adding a new page
+
+1. Create `pages/XyzPage.ts` (extends `BasePage`)
+2. Register it as a fixture in `fixtures/test-fixtures.ts`
+3. Use it in a test: `async ({ xyzPage }) => {...}`
+
