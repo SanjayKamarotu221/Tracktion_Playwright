@@ -13,6 +13,8 @@ export const validUser = {
 export const adminUser = {
   get email() { return required('ADMIN_EMAIL'); },
   get password() { return required('ADMIN_PASSWORD'); },
+  /** Name shown in the app for the Admin account, e.g. as project owner. */
+  get name() { return required('ADMIN_NAME'); },
 };
 
 export const employeeUser = {
@@ -48,4 +50,10 @@ export const leadUser = {
 export const leadershipUser = {
   get email() { return hasCredentials('LEADERSHIP') ? required('LEADERSHIP_EMAIL') : adminUser.email; },
   get password() { return hasCredentials('LEADERSHIP') ? required('LEADERSHIP_PASSWORD') : adminUser.password; },
+};
+
+/** The only account tests may change (deactivate, role, profile). Other tests must not log in with it. */
+export const targetUser = {
+  get email() { return required('TARGET_EMAIL'); },
+  get password() { return required('TARGET_PASSWORD'); },
 };

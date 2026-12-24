@@ -24,3 +24,6 @@ node_modules/
 !.env.example
 # Playwright MCP scratch snapshots
 .playwright-mcp/
+
+# Agents: explorer snapshots/screenshots/proposals
+agents/output/

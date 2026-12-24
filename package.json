@@ -12,7 +12,9 @@
     "codegen": "playwright codegen",
     "allure:generate": "allure generate allure-results --clean -o allure-report",
     "allure:open": "allure open allure-report",
-    "allure:serve": "allure serve allure-results"
+    "allure:serve": "allure serve allure-results",
+    "agent": "tsx agents/manager.ts",
+    "manager": "tsx agents/manager.ts --auto"
   },
   "keywords": [],
   "author": "",
@@ -23,6 +25,9 @@
     "@types/node": "^26.6.11",
     "allure": "^3.33.0",
     "allure-playwright": "^3.16.0",
-    "dotenv": "^18.0.10"
+    "dotenv": "^18.0.10",
+    "exceljs": "^4.4.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
   }
 }

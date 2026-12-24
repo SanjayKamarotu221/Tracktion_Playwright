@@ -68,7 +68,7 @@ async function verifyProjectFilter(dashboard: DashboardPage, project: string, ba
 }
 
 for (const data of ROLES) {
-  test.describe(`Dashboard filters - ${data.role}`, { tag: '@regression' }, () => {
+  test.describe(`Dashboard filters - ${data.role}`, { tag: ['@regression', '@TC-SMO-005'] }, () => {
     let baselineTotal = 0;
 
     test.beforeEach(async ({ loginPage, dashboardPage }) => {

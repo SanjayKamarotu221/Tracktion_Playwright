@@ -1,0 +1,59 @@
+EXISTING project ki add cheyadaniki (nothing is overwritten):
+
+1) This zip has ONLY the "agents" folder. Copy it into your project root (next to package.json).
+   Your pages/, tests/, fixtures/, .github/ etc. are NOT touched.
+2) In the project root run:   node agents/setup.js
+   (adds "agent" script to package.json, installs tsx, adds blank agent keys to .env / .env.example)
+   Also needed for the doctor's compile check:   npm install -D typescript
+3) Fill in .env:  OPENROUTER_API_KEY (starts with sk-or-v1-), AGENT_MODEL_FAST, AGENT_MODEL_CODE
+   (model ids look like "provider/model": choose at https://openrouter.ai/models, sort by price)
+   Placeholders are detected: the agents stop with a clear message instead of failing later.
+
+RUN (PowerShell: use the npx form; PowerShell can drop the "--" of "npm run agent --")
+   npx tsx agents/manager.ts --help
+   npx tsx agents/manager.ts --digest                      # what the agents know about the framework (free)
+
+DOCTOR  - framework broken (merge conflicts, compile errors, imports, missing .env keys)
+   npx tsx agents/manager.ts "check framework after merge"             # DRY RUN, free, no LLM
+   npx tsx agents/manager.ts "fix compile errors after merge" --apply  # free fixes first, then LLM
+
+HEALER  - tests fail because a locator changed
+   npx tsx agents/manager.ts "heal tests/login.spec.ts"                # runs tests, classifies failures (free)
+   npx tsx agents/manager.ts "heal login.spec.ts" --apply              # LLM fixes locator, re-runs, keeps or ROLLS BACK
+   - only locator failures are healed; assertion / login / other failures are reported, never "fixed"
+   - edits only pages/ (and the failing spec); assertions and waitForTimeout changes are blocked
+
+EXPLORER - explore a page, write test plan + page-object code + spec
+   npx tsx agents/manager.ts "explore the Projects page and write tests for health update" --role=admin
+       -> logs in (framework LoginPage), opens the page named in your request (or --url=projects),
+          saves test-plans/<name>.md and agents/output/<name>.proposal.json (code NOT changed yet)
+   npx tsx agents/manager.ts "<same request>" --apply [--run]
+       -> applies the SAME reviewed proposal (no new LLM call), checks rules + tsc + playwright --list,
+          ROLLS BACK if anything fails; --run executes the new spec. --fresh = regenerate.
+   options: --role=USER|ADMIN|MANAGER|EMPLOYEE|LEAD|LEADERSHIP|none  --url=path  --headed  --project=chromium
+
+TEST CASES FROM EXCEL - give the test case ID
+   Set TEST_CASES_FILE in .env (local or OneDrive-synced path) or pass --excel="C:\path\file.xlsx"
+   npx tsx agents/manager.ts "TC-SMO-001" --dry                        # show the test case and the chosen agent
+   npx tsx agents/manager.ts "create TC-SMO-001"                       # proposal -> tests/excel/TC-SMO-001.spec.ts with --apply
+   npx tsx agents/manager.ts "heal TC-SMO-001 to TC-SMO-003" --apply   # heals the specs that mention those IDs
+
+STORIES - paste the story text (role, behaviour, acceptance criteria), several at once are handled one by one
+   Start each one with its Jira key, "Story 1", or put a line with --- between them   -> tests/stories/<KEY>.spec.ts
+   A Jira key or link alone is not enough here: only /manager in Claude Code can read Jira
+
+TASK FILE - write the request (prompt, Jira story, test case ID) in agent-tasks/task.md
+   claude "/manager"                                                   # Claude Code reads it, picks the agent, does the work
+   npx tsx agents/manager.ts --task --dry                              # free: show the test case and the chosen agent
+   npm run manager                                                     # runs alone, no Claude/Copilot: needs OpenRouter in .env
+
+ALL AGENTS
+   --dry            only show which agent would be used
+   --agent=NAME     force doctor | healer | explorer (when the words are ambiguous and no LLM routing)
+   Use a new git branch before --apply. .env values (emails/passwords/URLs) are redacted before anything goes to the LLM.
+   Budget per run: AGENT_MAX_CALLS / AGENT_MAX_TOKENS / AGENT_MAX_COST_USD in .env.
+
+NOTE: ".github/agents/*.agent.md" = Copilot agents (Playwright planner/generator/healer + agent-manager).
+      agent-manager = head agent in Copilot: routes your request to doctor/healer/explorer below and
+      uses OpenRouter when configured (--llm-status), otherwise Copilot does the AI part itself.
+      "agents/" (this folder) = our own custom agents that call OpenRouter. They are separate and can coexist.

@@ -64,7 +64,7 @@ async function performBulkUpdate(
   });
 }
 
-test.describe("Bulk Update - Admin and Manager", () => {
+test.describe("Bulk Update - Admin and Manager", { tag: "@TC-SMO-011" }, () => {
   // Login, select, update and search-verify two items: longer than the 30s default,
   // especially for Admin whose dashboard holds ~500 items.
   test.describe.configure({ timeout: 90_000 });

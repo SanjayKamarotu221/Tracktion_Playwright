@@ -5,6 +5,9 @@ import { NewActionItemPop } from '../pages/NewActionItemPopup';
 import { withActionScreenshots } from '../utils/actionScreenshots';
 import { ProjectsPage } from '../pages/ProjectsPage';
 import { LeadershipPage } from '../pages/LeadershipPage';
+import { PersonalTasksPage } from '../pages/PersonalTasksPage';
+import { UsersPage } from '../pages/UsersPage';
+import { GroupsPage } from '../pages/GroupsPage';
 
 type Pages = {
   loginPage: LoginPage;
@@ -12,6 +15,9 @@ type Pages = {
   newactionitem: NewActionItemPop;
   projectsPage: ProjectsPage;
   leadershipPage: LeadershipPage;
+  personalTasksPage: PersonalTasksPage;
+  usersPage: UsersPage;
+  groupsPage: GroupsPage;
 };
 
 export const test = base.extend<Pages>({
@@ -38,6 +44,18 @@ export const test = base.extend<Pages>({
 
   leadershipPage: async ({ page }, use) => {
     await use(new LeadershipPage(page));
+  },
+
+  personalTasksPage: async ({ page }, use) => {
+    await use(new PersonalTasksPage(page));
+  },
+
+  usersPage: async ({ page }, use) => {
+    await use(new UsersPage(page));
+  },
+
+  groupsPage: async ({ page }, use) => {
+    await use(new GroupsPage(page));
   },
 });
 
