@@ -20,6 +20,8 @@ DOCTOR  - framework broken (merge conflicts, compile errors, imports, missing .e
 HEALER  - tests fail because a locator changed
    npx tsx agents/manager.ts "heal tests/login.spec.ts"                # runs tests, classifies failures (free)
    npx tsx agents/manager.ts "heal login.spec.ts" --apply              # LLM fixes locator, re-runs, keeps or ROLLS BACK
+   - a failure the AI could not repair is not paid for twice; add --again to ask once more
+   - npm run agent:selftest   checks the healer itself (free, offline, about 2 minutes). Run it after changing agents/healer
    - only locator failures are healed; assertion / login / other failures are reported, never "fixed"
    - edits only pages/ (and the failing spec); assertions and waitForTimeout changes are blocked
 

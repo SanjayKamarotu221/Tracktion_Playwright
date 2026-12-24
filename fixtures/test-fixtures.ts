@@ -8,6 +8,7 @@ import { LeadershipPage } from '../pages/LeadershipPage';
 import { PersonalTasksPage } from '../pages/PersonalTasksPage';
 import { UsersPage } from '../pages/UsersPage';
 import { GroupsPage } from '../pages/GroupsPage';
+import { TicketsPage } from '../pages/TicketsPage';
 
 type Pages = {
   loginPage: LoginPage;
@@ -18,6 +19,7 @@ type Pages = {
   personalTasksPage: PersonalTasksPage;
   usersPage: UsersPage;
   groupsPage: GroupsPage;
+  ticketsPage: TicketsPage;
 };
 
 export const test = base.extend<Pages>({
@@ -56,6 +58,10 @@ export const test = base.extend<Pages>({
 
   groupsPage: async ({ page }, use) => {
     await use(new GroupsPage(page));
+  },
+
+  ticketsPage: async ({ page }, use) => {
+    await use(new TicketsPage(page));
   },
 });
 

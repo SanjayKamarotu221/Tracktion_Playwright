@@ -6,7 +6,7 @@ import { run, SAFE_ARG } from '../core/shell';
 import { toRel } from '../core/patch';
 import { redact } from '../core/llm';
 
-export type FailureKind = 'app' | 'locator' | 'assertion' | 'credentials' | 'other';
+export type FailureKind = 'app' | 'closed' | 'slow' | 'data' | 'locator' | 'assertion' | 'credentials' | 'other';
 
 export interface Frame { file: string; line: number; col: number }
 
@@ -20,6 +20,8 @@ export interface Failure {
   locator?: string; // call log nundi failing locator, e.g. getByRole('button', { name: 'Sign In' })
   usage?: Frame; // pages/ line that used the locator
   frame?: Frame; // fix cheyalsina place: pages/ lo first frame, lekapothe spec
+  alsoPassed?: string[]; // the same test() for other data (roles, projects) that passed in this run
+  trace?: Frame[]; // every pages/ and tests/ line on the way to the failure
   errorContext?: string; // Playwright page snapshot at failure (error-context.md)
 }
 
@@ -56,10 +58,32 @@ export function reasonLines(message: string, max = 10): string[] {
 
 const ANSI = /\u001b\[[0-9;]*m/g;
 
-export function classify(message: string): FailureKind {
+/** Error texts the application itself shows on the page. */
+const APP_DOWN = /API is unreachable|Failed to load (action items|projects|users|groups)/i;
+
+export function classify(message: string, snapshot = ''): FailureKind {
+  const kind = classifyMessage(message);
+  // The element is missing because the page shows an error instead of its data: not a locator problem
+  return kind === 'locator' && APP_DOWN.test(snapshot) ? 'app' : kind;
+}
+
+/** A value the test needs is not in the list the page offers: which value, and what is there instead. */
+export function missingValue(message: string): { wanted: string; offered: string[] } | undefined {
+  if (!/\.toContain(Equal)?\(/.test(message)) return; // .not.toContain prints "Expected value: not"
+  const wanted = message.match(/^\s*Expected value:\s*"(.*)"\s*$/m)?.[1];
+  const list = message.match(/^\s*Received array:\s*(\[.*\])\s*$/m)?.[1];
+  if (wanted === undefined || !list) return;
+  const offered = [...list.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
+  return offered.length ? { wanted, offered } : undefined;
+}
+
+function classifyMessage(message: string): FailureKind {
+  // Browser window closed or crashed (not by a test timeout): nothing in the script to repair
+  if (/(page, context or browser|browser|context|page) has been closed|page crashed/i.test(message) && !/Test timeout of/i.test(message)) return 'closed';
   // The application or network failed: no change in the test can fix that
   if (/API is unreachable|Failed to load (action items|projects|users|groups)|net::ERR_|ECONNRE(FUSED|SET)|Login did not complete/i.test(message)) return 'app';
   if (/Login failed for|Missing env variable/i.test(message)) return 'credentials';
+  if (missingValue(message)) return 'data';
   // The element was found but its value is different: the call log also says "waiting for locator", that is not a locator problem
   if (/^\s*Received\b[^:\n]*:/m.test(message) && !/strict mode violation|element\(s\) not found/i.test(message)) return 'assertion';
   if (
@@ -67,12 +91,15 @@ export function classify(message: string): FailureKind {
   )
     return 'locator';
   if (/Expected|Received/.test(message)) return 'assertion';
+  // Only "Test timeout", no step named: the test as a whole is too slow
+  if (/Test timeout of/i.test(message) && !/^Error: /m.test(message)) return 'slow';
   return 'other';
 }
 
-function frames(root: string, stack: string): Frame[] {
+export function frames(root: string, stack: string): Frame[] {
   const out: Frame[] = [];
-  for (const m of stack.matchAll(/((?:[A-Za-z]:)?[\\/][^\s():]+?\.ts):(\d+):(\d+)/g)) {
+  // One frame per line: the folder can contain spaces (C:\Users\First Last\...)
+  for (const m of stack.matchAll(/^\s*at (?:.*? \()?((?:[A-Za-z]:)?[\\/].*?\.ts):(\d+):(\d+)\)?\s*$/gm)) {
     const rel = toRel(root, m[1]);
     if (rel && !rel.startsWith('node_modules/')) out.push({ file: rel, line: +m[2], col: +m[3] });
   }
@@ -88,6 +115,14 @@ export function failingLocator(message: string): string | undefined {
 }
 
 // Stack lo pages/ frame lekapothe (proxy / wrapper valla async stack poyindi), locator strings tho declaration vethukuthundi
+/** The locator is written in the failing line itself (or its chain), not in a readonly field: that line is the place to fix. */
+function inlineAt(root: string, usage: Frame | undefined, locator: string): Frame | undefined {
+  const last = [...locator.matchAll(/'((?:[^'\\]|\\.)+)'/g)].pop()?.[1];
+  if (!usage || !last || !fs.existsSync(path.join(root, usage.file))) return;
+  const near = fs.readFileSync(path.join(root, usage.file), 'utf8').split(/\r?\n/).slice(Math.max(0, usage.line - 5), usage.line + 1).join('\n');
+  return near.includes(last) ? usage : undefined;
+}
+
 function findDeclaration(root: string, locator: string, specFile: string): Frame | undefined {
   const strings = [...locator.matchAll(/'((?:[^'\\]|\\.)+)'|"((?:[^"\\]|\\.)+)"/g)]
     .map((m) => m[1] ?? m[2])
@@ -235,6 +270,7 @@ export function runTests(root: string, targets: string[], project = 'chromium', 
   }
 
   const res: RunResult = { ok: true, ...empty, failures: [], skips: [] };
+  const passedAt = new Map<string, string[]>();
   const walk = (suite: any) => {
     for (const spec of suite.specs ?? []) {
       for (const t of spec.tests ?? []) {
@@ -250,7 +286,12 @@ export function runTests(root: string, targets: string[], project = 'chromium', 
           });
           continue;
         }
-        if (t.status === 'expected') { res.passed++; continue; }
+        if (t.status === 'expected') {
+          res.passed++;
+          const at = `${toRel(root, path.resolve(root, report.config?.rootDir ?? 'tests', spec.file)) ?? spec.file}:${spec.line}`;
+          passedAt.set(at, [...(passedAt.get(at) ?? []), [...(suite.__titles ?? []), spec.title].filter(Boolean).join(' > ')]);
+          continue;
+        }
         if (t.status === 'flaky') { res.flaky++; continue; }
         res.failed++;
         const last = (t.results ?? [])[t.results.length - 1] ?? {};
@@ -259,19 +300,20 @@ export function runTests(root: string, targets: string[], project = 'chromium', 
         const errs: any[] = (last.errors ?? []).length ? last.errors : last.error ? [last.error] : [{}];
         const err = errs.find((e) => e.location) ?? errs[0];
         const message = errs.map((e) => String(e.message ?? '').replace(ANSI, '').trim()).filter(Boolean).join('\n\n') || 'unknown error';
-        const stack = errs.map((e) => String(e.stack ?? '')).join('\n').replace(ANSI, '');
+        // The JSON report has no separate stack: it is at the end of the message
+        const stack = errs.map((e) => `${e.stack ?? ''}\n${e.message ?? ''}`).join('\n').replace(ANSI, '');
         const loc = err.location ? { file: toRel(root, err.location.file) ?? '', line: err.location.line, col: err.location.column } : undefined;
         const ctxAtt = (last.attachments ?? []).find((a: any) => a.name === 'error-context' && a.path);
         let errorContext: string | undefined;
         if (ctxAtt && fs.existsSync(ctxAtt.path)) errorContext = fs.readFileSync(ctxAtt.path, 'utf8');
         const specFile = toRel(root, path.resolve(root, report.config?.rootDir ?? 'tests', spec.file)) ?? spec.file;
-        const kind = classify(message);
+        const kind = classify(message, pageSnapshot(errorContext, 200_000));
         const locator = kind === 'locator' ? failingLocator(message) : undefined;
         const stackFrames = frames(root, stack);
         // The stack can be missing (custom expect message, screenshot wrapper): use the reported location, then the code frame in the message
         const shown = String(errs.map((e) => e.snippet ?? '').join('\n') + '\n' + message).replace(ANSI, '').match(/^\s*>\s*\d+\s*\|\s*(.+)$/m)?.[1]?.trim();
         const usage = stackFrames.find((f) => f.file.startsWith('pages/')) ?? (loc?.file.startsWith('pages/') ? loc : undefined) ?? lineInPages(root, shown);
-        const declared = locator ? declarationOf(root, usage, locator) ?? findDeclaration(root, locator, specFile) : undefined;
+        const declared = locator ? declarationOf(root, usage, locator) ?? inlineAt(root, usage, locator) ?? findDeclaration(root, locator, specFile) : undefined;
         res.failures.push({
           title: [...(suite.__titles ?? []), spec.title].filter(Boolean).join(' > '),
           specFile,
@@ -281,6 +323,7 @@ export function runTests(root: string, targets: string[], project = 'chromium', 
           locator,
           message: message.slice(0, 3000),
           usage,
+          trace: stackFrames.filter((f) => /^(pages|tests)\//.test(f.file)),
           frame: pickFrame(stackFrames, declared, loc && loc.file ? loc : undefined),
           errorContext,
         });
@@ -292,6 +335,7 @@ export function runTests(root: string, targets: string[], project = 'chromium', 
     }
   };
   for (const s of report.suites ?? []) { s.__titles = []; walk(s); }
+  for (const f of res.failures) f.alsoPassed = [...new Set(passedAt.get(`${f.specFile}:${f.specLine}`) ?? [])].filter((t) => t !== f.title);
   return res;
 }
 
@@ -318,5 +362,10 @@ export function confirmFailures(root: string, res: RunResult, project = 'chromiu
   const still = new Set(again.failures.map((f) => `${f.specFile}|${f.title}`));
   const unstable = res.failures.filter((f) => !still.has(`${f.specFile}|${f.title}`));
   unstable.forEach((f) => console.log(`   - [unstable] ${f.title}: passed on the second run. First run: ${redact(f.message.split('\n')[0].slice(0, 160))}`));
+  // The second run may contain only the failed ones: keep what the first run knew
+  for (const f of again.failures) {
+    const first = res.failures.find((x) => x.specFile === f.specFile && x.title === f.title);
+    f.alsoPassed = [...new Set([...(first?.alsoPassed ?? []), ...(f.alsoPassed ?? [])])];
+  }
   return { ...res, failures: again.failures, failed: again.failures.length, flaky: res.flaky + unstable.length, unstable };
 }

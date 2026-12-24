@@ -14,7 +14,8 @@
     "allure:open": "allure open allure-report",
     "allure:serve": "allure serve allure-results",
     "agent": "tsx agents/manager.ts",
-    "manager": "tsx agents/manager.ts --auto"
+    "manager": "tsx agents/manager.ts --auto",
+    "agent:selftest": "tsx agents/healer/selftest.ts"
   },
   "keywords": [],
   "author": "",

@@ -1,1 +1,1 @@
-Hello Manager, can you please read the excel and create the script for this ID TC-SMO-023 once it's done writing execute it and let me know
+Hello Manager, I can see one test script is failing can you pllease fix that

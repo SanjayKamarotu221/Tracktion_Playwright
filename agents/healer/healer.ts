@@ -1,13 +1,14 @@
 
 import fs from 'fs';
 import path from 'path';
+import { createHash } from 'crypto';
 import { ask, assertLlmConfig, parseJson, redact } from '../core/llm';
 import { Allow, numberedExcerpt, Patch, Transaction } from '../core/patch';
 import { checkTs } from '../doctor/checks';
 import { frameworkDigest, LATE_RECORDS } from '../core/context';
 import { rolesText } from '../core/roles';
 import { relevantPages, ruleProblems } from '../explorer/explorer';
-import { confirmFailures, Failure, fitSnapshot, pageSnapshot, printSkips, runTests, RunResult } from './runner';
+import { confirmFailures, Failure, fitSnapshot, missingValue, pageSnapshot, printSkips, runTests, RunResult } from './runner';
 
 export interface HealerOptions {
   root?: string;
@@ -19,14 +20,33 @@ export interface HealerOptions {
   /** The script was written a minute ago and never passed: its own guesses (steps, wording) may be corrected too. */
   fresh?: { about: string; seen: string };
   maxRounds?: number;
+  /** Ask the AI even if it could not repair exactly this failure before. */
+  again?: boolean;
 }
 
 export const ADVICE: Record<string, string> = {
   app: 'the application or network failed (API error, or too slow). The test is not the problem: check the QA environment and run again.',
   assertion: 'value/behaviour changed (app bug or expected change). Not auto-healed: assertions are never changed by the healer.',
+  closed: 'the browser window was closed or crashed during the test. Run it again, and do not close the window in --headed mode.',
+  slow: 'the test ran out of time without one failing step: it does too much, or the application is slow. Run it alone; if it still happens, raise its timeout or split it.',
+  data: 'a value the test needs is not offered to this account. Not auto-healed: choosing another value could hide a real bug.',
   credentials: 'login / .env problem. Check the account keys in .env (doctor shows missing keys).',
   other: 'not a locator problem. Needs manual investigation (see the error above).',
 };
+
+/** What a person needs to know and decide, in plain words. */
+export function explain(f: Failure): string[] {
+  const out = [ADVICE[f.kind] ?? 'the page has no single element matching this locator: it changed, did not load, or the locator is wrong.'];
+  const missing = f.kind === 'data' ? missingValue(f.message) : undefined;
+  const others = f.alsoPassed ?? [];
+  const names = others.slice(0, 6).map((t) => t.split(' > ').pop()).join('; ');
+  if (missing) {
+    out.push(`missing: "${missing.wanted}". Offered instead: ${missing.offered.slice(0, 15).join(', ')}${missing.offered.length > 15 ? ', ...' : ''}`);
+    if (others.length) out.push(`the same test passes with other data (${names}), so the script itself works. Look at this account and its data.`);
+    out.push(`you decide: 1) this account should have "${missing.wanted}": add it in the application, no code change. 2) it should not: tell the manager which value to use for this account. 3) it has it already, but the page does not show it: that is an app bug.`);
+  } else if (others.length) out.push(`the same test passes with other data (${names}), so look first at what is different for this one.`);
+  return out;
+}
 
 function resolveSpec(root: string, file: string): string {
   const [name, line] = file.split(/:(?=\d+$)/);
@@ -65,17 +85,52 @@ function report(res: RunResult, root = process.cwd()) {
 }
 
 
-function codeFor(root: string, file: string, fails: Failure[]): string {
+/** First and last line of the class member (method or field) around a line. */
+export function memberAt(lines: string[], line: number): [number, number] {
+  const depth = (l: string) => (l.trim() && !/^\s*\*/.test(l) ? l.search(/\S/) : Infinity);
+  const unit = Math.min(...lines.map(depth).filter((d) => d > 0));
+  const opens = (l: string) => depth(l) === unit && !/^\s*([)}\]*]|\/[/*])/.test(l);
+  let a = line - 1;
+  while (a > 0 && !opens(lines[a])) a--;
+  let b = Math.max(a, line - 1);
+  while (b < lines.length - 1 && !(depth(lines[b]) === unit && /([;}])\s*$/.test(lines[b]))) b++;
+  return [a + 1, b + 1];
+}
+
+/** Code the AI asked for: "methodName", "ClassName.methodName" or "pages/X.ts:120". */
+export function codeByName(root: string, wanted: string[]): string {
+  const out: string[] = [];
+  const files = fs.readdirSync(path.join(root, 'pages')).filter((f) => f.endsWith('.ts')).map((f) => `pages/${f}`);
+  for (const w of wanted.slice(0, 5)) {
+    const at = w.match(/([\w.-]+\.ts):(\d+)/);
+    const name = w.replace(/\(.*$/, '').split('.').pop()!.trim();
+    for (const f of files) {
+      const text = fs.readFileSync(path.join(root, f), 'utf8');
+      const lines = text.split(/\r?\n/);
+      const hit = at ? (f.endsWith(`/${at[1]}`) ? +at[2] : 0) : /^\w{3,}$/.test(name) ? lines.findIndex((l) => new RegExp(`^\\s*(?:(?:public|private|protected|readonly|static|async)\\s+)*${name}\\s*[(<=:]`).test(l)) + 1 : 0;
+      if (hit > 0 && hit <= lines.length) out.push(numberedExcerpt(text, [memberAt(lines, hit)], f));
+    }
+  }
+  return out.join('\n');
+}
+
+export function codeFor(root: string, file: string, fails: Failure[]): string {
   const text = fs.readFileSync(path.join(root, file), 'utf8');
   const lines = text.split(/\r?\n/);
   if (lines.length <= 220) return numberedExcerpt(text, [[1, lines.length]], file);
   const ranges: [number, number][] = [];
-  const spots = fails.flatMap((f) => [f.frame, f.usage]).filter((x) => x?.file === file);
+  const spots = fails.flatMap((f) => [f.frame, f.usage, ...(f.trace ?? [])]).filter((x) => x?.file === file);
   for (const ln of new Set(spots.map((x) => x!.line))) {
-    ranges.push([ln - 25, ln + 10]);
-    for (const m of (lines[ln - 1] ?? '').matchAll(/this\.(\w+)/g)) {
-      const decl = lines.findIndex((l) => new RegExp(`^\\s*(?:public\\s+|private\\s+)?(?:readonly\\s+)?(?:async\\s+)?${m[1]}\\b`).test(l));
-      if (decl >= 0) ranges.push([decl + 1 - 2, decl + 1 + 6]);
+    // The whole method, so nothing has to be guessed; of a very long one the part around the line
+    const [a, b] = memberAt(lines, ln);
+    const [from, to] = [Math.max(a, ln - 60), Math.min(b, ln + 40)];
+    ranges.push([from, to]);
+    for (const m of lines.slice(from - 1, to).join('\n').matchAll(/this\.(\w+)/g)) {
+      const decl = lines.findIndex((l) => new RegExp(`^\\s*(?:(?:public|private|protected|readonly|static|async)\\s+)*${m[1]}\\s*[(<=:]`).test(l));
+      if (decl >= 0) { const [x, y] = memberAt(lines, decl + 1); ranges.push([x, Math.min(y, x + 30)]); }
+      // Declared as "x: Locator;" and filled in the constructor
+      const set = lines.findIndex((l) => new RegExp(`^\\s*this\\.${m[1]}\\s*=`).test(l));
+      if (set >= 0) ranges.push([set + 1, set + 4]);
     }
   }
   if (!ranges.length) ranges.push([1, 80]);
@@ -93,9 +148,9 @@ export function cheats(p: Patch): string[] {
   return count(p.new ?? '').filter((c) => { const i = before.indexOf(c); if (i < 0) return true; before.splice(i, 1); return false; });
 }
 
-const healableBy = (fresh: boolean) => (f: Failure) => (f.kind === 'locator' || f.kind === 'other' || (fresh && f.kind === 'assertion')) && !!f.frame;
+const healableBy = (fresh: boolean) => (f: Failure) => (f.kind === 'locator' || f.kind === 'other' || (fresh && (f.kind === 'assertion' || f.kind === 'data'))) && !!f.frame;
 
-async function llmHeal(root: string, file: string, fails: Failure[], mode: Mode = 'locator', feedback = '', fresh?: HealerOptions['fresh']): Promise<{ diagnosis: string; patches: Patch[] }> {
+async function llmHeal(root: string, file: string, fails: Failure[], mode: Mode = 'locator', feedback = '', fresh?: HealerOptions['fresh'], wanted = ''): Promise<{ diagnosis: string; patches: Patch[] }> {
   const rules = fs.existsSync(path.join(root, 'agents', 'framework-rules.md'))
     ? fs.readFileSync(path.join(root, 'agents', 'framework-rules.md'), 'utf8').trim()
     : '';
@@ -122,7 +177,8 @@ async function llmHeal(root: string, file: string, fails: Failure[], mode: Mode 
     '- The same locator is shared by all roles/tests: the new one must also work for tests that pass today. If the page is genuinely different for one role (other steps needed), return no patches and say so.\n' +
     '- If the snapshot does not clearly show the replacement element, return no patches and explain in diagnosis.\n' +
     `${rules ? `Framework rules:\n${rules}\n` : ''}` +
-    'Reply ONLY JSON: {"diagnosis":"<one or two sentences>","patches":[{"file":"<path>","old":"<exact text>","new":"<replacement>"}]}';
+    (wanted ? '' : '- If CODE does not contain the text you must change, return no patches and list the missing methods or "pages/File.ts:LINE" in "need": you get them once.\n') +
+    'Reply ONLY JSON: {"diagnosis":"<one or two sentences>","need":[],"patches":[{"file":"<path>","old":"<exact text>","new":"<replacement>"}]}';
   const failText = fails
     .map((f, i) => {
       const snap = pageSnapshot(f.errorContext);
@@ -130,21 +186,54 @@ async function llmHeal(root: string, file: string, fails: Failure[], mode: Mode 
         `#${i + 1} TEST: ${f.title} (${f.specFile}:${f.specLine})\nFAILED AT: ${f.frame ? `${f.frame.file}:${f.frame.line}` : '?'}\n` +
         (f.locator ? `FAILING LOCATOR: ${f.locator}\n` : '') +
         `ERROR:\n${f.message.slice(0, 1500)}\n` +
+        (f.alsoPassed?.length ? `THE SAME TEST PASSES FOR: ${f.alsoPassed.slice(0, 6).join('; ')}. Your change must keep these passing.\n` : '') +
         (snap ? `PAGE SNAPSHOT AT FAILURE:\n${snap}\n` : 'PAGE SNAPSHOT: not available\n')
       );
     })
     .join('\n');
   // For steps the AI also needs the spec and the page method that was running
   const more = mode === 'steps' ? [...new Set(fails.flatMap((f) => [f.usage?.file, f.specFile]))].filter((x): x is string => !!x && x !== file) : [];
+  // Other page classes on the way to the failure
+  const onTheWay = [...new Set(fails.flatMap((f) => (f.trace ?? []).map((x) => x.file)))].filter((x) => x.startsWith('pages/') && x !== file && !more.includes(x));
   // A new script may need methods that exist elsewhere, and the end of the class to add its own
   const helpers = fresh ? relevantPages(root, `${fresh.about} ${fresh.seen}`, '').filter((x) => x !== file && !more.includes(x)) : [];
   const tail = (x: string) => { const t = fs.readFileSync(path.join(root, x), 'utf8'); const n = t.trimEnd().split(/\r?\n/).length; return numberedExcerpt(t, n <= 220 ? [[1, n]] : [[n - 14, n]], x); };
-  const code = [codeFor(root, file, fails), ...(fresh && file.startsWith('pages/') ? [tail(file)] : []), ...helpers.map(tail), ...more.map((x) => numberedExcerpt(fs.readFileSync(path.join(root, x), 'utf8'), [[1, 220]], x))].join('\n');
+  const code = [codeFor(root, file, fails), ...onTheWay.map((x) => codeFor(root, x, fails)), ...(wanted ? [wanted] : []), ...(fresh && file.startsWith('pages/') ? [tail(file)] : []), ...helpers.map(tail), ...more.map((x) => numberedExcerpt(fs.readFileSync(path.join(root, x), 'utf8'), [[1, 220]], x))].join('\n');
   const known = fresh ? `FRAMEWORK:\n${frameworkDigest(root)}\nACCOUNT ROLES: ${rolesText()}\n\nTEST CASE:\n${fresh.about}\n\n${fresh.seen ? `OBSERVED WALKTHROUGH (what really happens in the application):\n${fitSnapshot(fresh.seen, 8000)}\n\n` : ''}` : '';
   const user = `${known}${failText}\nCODE:\n${code}${feedback ? `\n\nTRIED BEFORE, DID NOT WORK:\n${feedback}` : ''}`;
   const reply = await ask({ model: process.env.AGENT_MODEL_CODE ?? '', system, user, maxTokens: fresh ? 10_000 : 6000 });
-  const parsed = parseJson<{ diagnosis?: string; patches?: Patch[] }>(reply);
+  const parsed = parseJson<{ diagnosis?: string; need?: unknown; patches?: Patch[] }>(reply);
+  const need = Array.isArray(parsed.need) ? parsed.need.filter((x): x is string => typeof x === 'string') : [];
+  if (!wanted && need.length && !parsed.patches?.length) {
+    const found = codeByName(root, need);
+    if (found) {
+      console.log(`[healer] the AI needs more code: ${need.slice(0, 5).join(', ')}`);
+      return llmHeal(root, file, fails, mode, feedback, fresh, found);
+    }
+  }
   return { diagnosis: parsed.diagnosis ?? '', patches: Array.isArray(parsed.patches) ? parsed.patches : [] };
+}
+
+// Failures the AI could not repair. Same error and same code = same answer, so it is not paid for twice.
+const triedFile = (root: string) => path.join(root, 'agents', 'output', 'healer-tried.json');
+type Tried = Record<string, { at: number; why: string }>;
+function readTried(root: string): Tried {
+  try { return JSON.parse(fs.readFileSync(triedFile(root), 'utf8')); } catch { return {}; }
+}
+function saveTried(root: string, key: string, why?: string) {
+  const all = readTried(root);
+  delete all[key];
+  if (why) all[key] = { at: Date.now(), why };
+  fs.mkdirSync(path.dirname(triedFile(root)), { recursive: true });
+  fs.writeFileSync(triedFile(root), JSON.stringify(all, null, 2));
+}
+function failureKey(root: string, fails: Failure[], fresh: boolean): string {
+  const read = (f: string) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '');
+  const files = [...new Set(fails.flatMap((f) => [f.specFile, ...[f.frame, f.usage, ...(f.trace ?? [])].map((x) => x?.file ?? '')]))].filter(Boolean).sort();
+  const errors = fails.map((f) => `${f.title}|${f.locator ?? ''}|${f.message.split('\n')[0]}`.replace(/\d+/g, '#')).sort();
+  // A changed healer may do better: its own code is part of the key
+  const own = ['healer.ts', 'runner.ts'].map((f) => read(path.join(__dirname, f)));
+  return createHash('sha1').update(JSON.stringify([fresh, errors, files.map((f) => read(path.join(root, f))), own])).digest('hex');
 }
 
 const tsErrors = (root: string) => checkTs(root).length;
@@ -170,7 +259,7 @@ export async function healer(opts: HealerOptions = {}): Promise<void> {
 
   const canHeal = healableBy(!!opts.fresh);
   const notHealable = res.failures.filter((f) => !canHeal(f));
-  for (const kind of new Set(notHealable.map((f) => f.kind))) if (ADVICE[kind]) console.log(`[healer] ${kind}: ${ADVICE[kind]}`);
+  for (const f of notHealable) explain(f).forEach((l, i) => console.log(i ? `         ${redact(l)}` : `[healer] ${f.title.split(' > ').pop()}: ${redact(l)}`));
 
   let healable = res.failures.filter(canHeal);
   if (!healable.length) {
@@ -180,6 +269,13 @@ export async function healer(opts: HealerOptions = {}): Promise<void> {
   console.log(`[healer] ${healable.length} failure(s) can be healed.`);
   if (!opts.apply) {
     console.log('[healer] DRY RUN: nothing was changed. Add --apply to heal (uses the LLM, then re-runs the tests to verify).');
+    return;
+  }
+
+  const key = failureKey(root, healable, !!opts.fresh);
+  const before = readTried(root)[key];
+  if (before && !(opts.again ?? process.argv.includes('--again')) && Date.now() - before.at < 24 * 3600_000) {
+    console.log(`[healer] NOT ASKED AGAIN, nothing was spent: the AI already failed on this error and the code has not changed since.\n         Last answer: ${redact(before.why)}\n         Correct it by hand with the page snapshot above, or add --again to ask once more.`);
     return;
   }
 
@@ -195,6 +291,7 @@ export async function healer(opts: HealerOptions = {}): Promise<void> {
     // Cheapest repair first. When it does not work, one try with changed steps; when that fails too, a person must look.
     const escalate = (why: string): boolean => {
       console.log(`[healer] ${why}`);
+      saveTried(root, key, why.slice(0, 600));
       if (/APP BUG:/.test(why)) return false; // the test found something: that is a result, not a repair job
       if (mode === 'steps' && opts.fresh && !secondTry) {
         secondTry = true;
@@ -242,6 +339,7 @@ export async function healer(opts: HealerOptions = {}): Promise<void> {
       }
     } catch (e) {
       tx.rollback();
+      saveTried(root, key); // budget or network: not an answer
       throw e;
     }
     if (applied <= 0) {
@@ -264,6 +362,7 @@ export async function healer(opts: HealerOptions = {}): Promise<void> {
     const left = after.failures.filter(canHeal);
     if (after.failures.some((f) => f.kind === 'app')) {
       tx.rollback();
+      saveTried(root, key);
       console.log(`[healer] The application failed during the check, so the change cannot be proven. ROLLED BACK. ${ADVICE.app}`);
       return;
     }
@@ -284,6 +383,7 @@ export async function healer(opts: HealerOptions = {}): Promise<void> {
       return;
     }
     report(after);
+    saveTried(root, key);
     console.log(`[healer] Kept changes in: ${tx.files.join(', ')}`);
 
     after.failures.filter((f) => !canHeal(f)).forEach((f) => console.log(`[healer] still failing (${f.kind}): ${f.title} - ${ADVICE[f.kind]}`));

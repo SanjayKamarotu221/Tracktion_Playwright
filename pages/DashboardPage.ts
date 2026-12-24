@@ -195,13 +195,13 @@ export class DashboardPage extends BasePage {
   }
 
   /** Creates an individually assigned item (Low, no end date) and returns its key and title. */
-  async createOwnIndividualItem(title: string, assigneeName: string) {
+  async createOwnIndividualItem(title: string, assigneeName: string, assigneeRole = "Employee") {
     await this.openNewActionItem();
     const dialog = this.page.getByRole("dialog", { name: "New Action Item" });
     await dialog.getByRole("textbox", { name: "Title *" }).fill(title);
     await dialog.getByRole("button", { name: "Individual", exact: true }).click();
     await dialog.getByRole("combobox", { name: "Select", exact: true }).fill(assigneeName);
-    await dialog.getByRole("option", { name: `${assigneeName} (Employee)`, exact: true }).click();
+    await dialog.getByRole("option", { name: `${assigneeName} (${assigneeRole})`, exact: true }).click();
     await dialog.getByRole("combobox", { name: "Priority *" }).selectOption({ label: "Low" });
     await dialog.getByRole("radio", { name: "No end date" }).check();
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
@@ -697,6 +697,312 @@ export class DashboardPage extends BasePage {
 
     await dialog.getByRole("button", { name: "Close" }).first().click();
     await expect(dialog).toBeHidden();
+  }
+
+  // ---------- Clear filters ----------
+
+  /** Counts of the freshly shown view, read once the data has loaded and the tiles agree. */
+  private async loadedSummary() {
+    await expect
+      .poll(() => this.statusCount("Total"), { message: "action items should be loaded", timeout: 20_000 })
+      .toBeGreaterThan(0);
+    await expect(async () => {
+      await this.verifySummaryConsistent();
+    }).toPass({ timeout: 15_000 });
+
+    return {
+      total: await this.statusCount("Total"),
+      pending: await this.statusCount("Pending"),
+      inProgress: await this.statusCount("In Progress"),
+      completed: await this.statusCount("Completed"),
+      blocked: await this.statusCount("Blocked"),
+      individual: await this.sectionCount("Individual assignments"),
+      group: await this.sectionCount("Group assignments"),
+      itemsLabel: await this.itemsCount(),
+    };
+  }
+
+  private async selectedFilterValues(): Promise<Record<DashboardFilter, string>> {
+    const read = async (filter: DashboardFilter) =>
+      (await this.filterSelect(filter).locator("option:checked").innerText()).trim();
+
+    return {
+      Status: await read("Status"),
+      Priority: await read("Priority"),
+      Assignee: await read("Assignee"),
+      Project: await read("Project"),
+      Group: await read("Group"),
+    };
+  }
+
+  private async verifyFiltersAtDefaults(defaults: Record<DashboardFilter, string>) {
+    for (const [filter, value] of Object.entries(defaults)) {
+      await expect(
+        this.filterSelect(filter as DashboardFilter).locator("option:checked"),
+        `${filter} filter after Clear filters`,
+      ).toHaveText(value);
+    }
+    await expect(this.page.getByRole("button", { name: "Any", exact: true })).toBeVisible();
+  }
+
+  /**
+   * Applies the filters, clicks Clear filters and checks that filters and counts are back.
+   * Other people add items meanwhile: the flow is repeated only when the unfiltered data changed.
+   */
+  async verifyClearFiltersResetsResults(filters: { filter: DashboardFilter; option: string }[]) {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await this.openDashboard();
+      const before = await this.loadedSummary();
+
+      await this.openFilters();
+      const defaults = await this.selectedFilterValues();
+      expect(defaults.Status, "Status filter default").toBe("All");
+
+      for (const { filter, option } of filters) {
+        await this.filterSelect(filter).selectOption({ label: option });
+        await expect(this.filterSelect(filter).locator("option:checked")).toHaveText(option);
+      }
+      await expect
+        .poll(() => this.statusCount("Total"), { message: "the filters should narrow the results" })
+        .toBeLessThan(before.total);
+      const filteredTotal = await this.statusCount("Total");
+
+      await this.clearFiltersButton.click();
+      await this.verifyFiltersAtDefaults(defaults);
+      await expect
+        .poll(() => this.statusCount("Total"), { message: "Clear filters should bring the hidden items back" })
+        .toBeGreaterThan(filteredTotal);
+
+      await this.filtersDoneButton.click();
+      await expect(this.filtersDoneButton).toBeHidden();
+      const cleared = await this.loadedSummary();
+
+      await this.openFilters();
+      await this.verifyFiltersAtDefaults(defaults);
+      await this.filtersDoneButton.click();
+      await expect(this.filtersDoneButton).toBeHidden();
+      await this.captureScreenshot("filters-cleared");
+
+      await this.openDashboard();
+      const after = await this.loadedSummary();
+
+      if (JSON.stringify(before) === JSON.stringify(after)) {
+        expect(cleared, "counts after Clear filters = counts of the unfiltered view").toEqual(after);
+        return;
+      }
+    }
+    throw new Error("The unfiltered action item counts changed during all 3 attempts, so they could not be compared");
+  }
+
+  // ---------- Checklist ----------
+
+  readonly checklistDialog = this.page.getByRole("dialog", { name: "Checklist", exact: true });
+  readonly newSubTaskInput = this.checklistDialog.getByRole("textbox", { name: "Add a sub-task…", exact: true });
+  readonly addSubTaskButton = this.checklistDialog.getByRole("button", { name: "Add", exact: true });
+  /** The field of an item in edit mode has no accessible name and no placeholder. */
+  readonly editSubTaskInput = this.checklistDialog.getByRole("textbox").and(this.page.locator(":not([placeholder])"));
+
+  private checklistText(text: string): Locator {
+    return this.checklistDialog.getByText(text, { exact: true });
+  }
+
+  /** buttonName is "Checklist" for an empty list, otherwise the progress shown in the row, e.g. "0/1". */
+  async openChecklist(title: string, buttonName: string) {
+    await this.searchActionItem(title);
+    const row = this.itemRows.filter({
+      has: this.page.getByRole("button", { name: title, exact: true }),
+    });
+    await row.getByRole("button", { name: buttonName, exact: true }).click();
+    await expect(this.checklistDialog).toBeVisible();
+    await expect(this.checklistText(title)).toBeVisible();
+  }
+
+  async addChecklistItem(text: string, progress: string) {
+    await this.newSubTaskInput.fill(text);
+    await this.addSubTaskButton.click();
+    await expect(this.checklistText(text)).toBeVisible();
+    await expect(this.checklistText(`${progress} done`)).toBeVisible();
+  }
+
+  async editChecklistItem(oldText: string, newText: string) {
+    await this.checklistDialog.getByRole("button", { name: `Edit "${oldText}"`, exact: true }).click();
+    await expect(this.editSubTaskInput).toHaveValue(oldText);
+    await this.editSubTaskInput.fill(newText);
+    await this.editSubTaskInput.press("Enter");
+    await expect(this.editSubTaskInput).toBeHidden();
+    await expect(this.checklistText(newText)).toBeVisible();
+    await expect(this.checklistText(oldText)).toBeHidden();
+  }
+
+  async deleteChecklistItem(text: string, progress: string) {
+    await this.checklistDialog.getByRole("button", { name: `Delete "${text}"`, exact: true }).click();
+    await expect(this.checklistText(text)).toBeHidden();
+    await expect(this.checklistText(`${progress} done`)).toBeVisible();
+  }
+
+  async closeChecklist() {
+    await this.checklistDialog.getByRole("button", { name: "Close", exact: true }).first().click();
+    await expect(this.checklistDialog).toBeHidden();
+  }
+
+  /** Reloads and checks the checklist as the server returns it. */
+  async verifyChecklistSaved(title: string, progress: string, present: string[], absent: string[]) {
+    await expect(async () => {
+      await this.page.reload();
+      await this.openChecklist(title, progress);
+      await expect(this.checklistText(`${progress} done`)).toBeVisible({ timeout: 4_000 });
+      for (const text of present) {
+        await expect(this.checklistText(text)).toBeVisible({ timeout: 4_000 });
+      }
+      for (const text of absent) {
+        await expect(this.checklistText(text)).toHaveCount(0, { timeout: 4_000 });
+      }
+    }, "saved checklist not shown after 30 s and several refreshes").toPass({ timeout: 30_000, intervals: [2_000] });
+    await this.captureScreenshot("checklist-after-edit-and-delete");
+  }
+
+  // ---------- Group assignment in New Action Item ----------
+
+  readonly newActionItemDialog = this.page.getByRole("dialog", { name: "New Action Item", exact: true });
+
+  /** Opens the Group dropdown and selects the largest group that has 2 to 8 members. */
+  async selectGroupWithUpToEightMembers(): Promise<{ label: string; name: string; count: number }> {
+    await this.openNewActionItem();
+    await this.newActionItemDialog.getByRole("button", { name: "Group", exact: true }).click();
+    await this.newActionItemDialog.getByRole("combobox", { name: "Select", exact: true }).click();
+
+    const options = this.page.getByRole("option", { name: /\(\d+ members?\)$/ });
+    await expect(options.first(), "groups with member counts should be offered").toBeVisible({ timeout: 15_000 });
+    const groups = (await options.allInnerTexts())
+      .map((text) => text.replace(/\s+/g, " ").trim())
+      .map((label) => {
+        const match = label.match(/^(.*) \((\d+) members?\)$/);
+        return { label, name: match?.[1] ?? "", count: Number(match?.[2] ?? 0) };
+      })
+      .filter((group) => group.count >= 2 && group.count <= 8)
+      .sort((a, b) => b.count - a.count);
+    expect(groups.length, "test data: a group with 2 to 8 members is needed").toBeGreaterThan(0);
+
+    const group = groups[0];
+    await this.page.getByRole("option", { name: group.label, exact: true }).click();
+    return group;
+  }
+
+  async verifySelectedGroupShown(group: { label: string; name: string }) {
+    await expect
+      .poll(
+        () =>
+          this.newActionItemDialog
+            .getByRole("combobox")
+            .evaluateAll((els) =>
+              els.map((el) => (el instanceof HTMLInputElement ? el.value : el.textContent ?? "").trim()),
+            ),
+        { message: "the dropdown should show the selected group name and member count" },
+      )
+      .toContain(group.label);
+  }
+
+  /** Opens the member popup of the selected group and checks header, names and initials. */
+  async verifyGroupMembers(group: { name: string; count: number }) {
+    await this.newActionItemDialog
+      .getByRole("button", { name: `Show members of ${group.name}`, exact: true })
+      .click();
+    const popup = this.page.getByRole("dialog", { name: `${group.name} members`, exact: true });
+    await expect(popup).toBeVisible();
+    await expect(popup).toContainText(new RegExp(`${escapeRegex(group.name)}\\s*${group.count} members`));
+
+    const members = popup.getByRole("listitem");
+    await expect(members).toHaveCount(group.count);
+
+    // Each row holds two separate texts: the profile initial and the name.
+    const rows = await members.evaluateAll((els) =>
+      els.map((el) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const parts: string[] = [];
+        while (walker.nextNode()) {
+          const text = (walker.currentNode.textContent ?? "").trim();
+          if (text) parts.push(text);
+        }
+        return parts;
+      }),
+    );
+    for (const parts of rows) {
+      const [initial, ...nameParts] = parts;
+      const name = nameParts.join(" ");
+      expect(name, `member row "${parts.join(" ")}" should show a name`).not.toBe("");
+      expect(initial, `profile initial of ${name}`).toBe(name.charAt(0).toUpperCase());
+    }
+    await this.captureScreenshot("group-members");
+  }
+
+  // ---------- Assigned item with details and status changes ----------
+
+  private titledRow(title: string): Locator {
+    return this.itemRows.filter({
+      has: this.page.getByRole("button", { name: title, exact: true }),
+    });
+  }
+
+  /** Creates an individual item (Low, no end date) with a description, one sub-task and a Jira link. */
+  async createAssignedItemWithDetails(
+    title: string,
+    assigneeName: string,
+    details: { description: string; subTask: string; linkLabel: string; linkUrl: string },
+  ) {
+    await this.openNewActionItem();
+    const dialog = this.newActionItemDialog;
+    await dialog.getByRole("textbox", { name: "Title *", exact: true }).fill(title);
+    await dialog.getByRole("textbox", { name: "Description", exact: true }).fill(details.description);
+    await dialog.getByRole("button", { name: "Individual", exact: true }).click();
+    await dialog.getByRole("combobox", { name: "Select", exact: true }).fill(assigneeName);
+    await this.page.getByRole("option", { name: this.assigneePattern(assigneeName) }).click();
+    await dialog.getByRole("combobox", { name: "Priority *" }).selectOption({ label: "Low" });
+    await dialog.getByRole("radio", { name: "No end date" }).check();
+    await dialog.getByRole("textbox", { name: "Add a sub-task…", exact: true }).fill(details.subTask);
+    await dialog.getByRole("button", { name: "Add", exact: true }).first().click();
+    await expect(dialog.getByText(details.subTask, { exact: true })).toBeVisible();
+    await dialog.getByRole("textbox", { name: "Label (e.g. Design assets)", exact: true }).fill(details.linkLabel);
+    await dialog
+      .getByRole("combobox")
+      .filter({ has: this.page.getByRole("option", { name: "Jira ticket", exact: true }) })
+      .selectOption({ label: "Jira ticket" });
+    await dialog.getByRole("textbox", { name: "https://…", exact: true }).fill(details.linkUrl);
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(dialog).toBeHidden({ timeout: 15_000 });
+  }
+
+  /** Reloads, opens the given view, searches the item and checks its saved status. */
+  async verifyItemListedInView(scope: "Assigned to me" | "I assigned", title: string, status: string) {
+    await this.page.reload();
+    const row = this.titledRow(title);
+    await this.findRecord({
+      search: this.searchInput,
+      text: title,
+      record: row,
+      prepare: async () => {
+        await this.scopeButton(scope).click();
+        await expect(this.scopeButton(scope)).toHaveAttribute("aria-pressed", "true");
+      },
+    });
+    await expect(
+      row.getByRole("combobox", { name: `Change status for ${title}`, exact: true }).locator("option:checked"),
+    ).toHaveText(status);
+    await this.captureScreenshot(`${scope}-${status}`);
+  }
+
+  async verifyChecklistItemShown(text: string) {
+    await expect(this.checklistDialog.getByText(text, { exact: true })).toBeVisible();
+  }
+
+  /** Changes the status in the listed row, waits for the save and checks the row shows it without a reload. */
+  async changeRowStatus(title: string, status: "In Progress" | "Completed") {
+    const select = this.titledRow(title).getByRole("combobox", { name: `Change status for ${title}`, exact: true });
+    const saved = this.page.waitForResponse((response) =>
+      ["POST", "PUT", "PATCH"].includes(response.request().method()),
+    );
+    await select.selectOption({ label: status });
+    expect((await saved).ok(), `saving status ${status}`).toBe(true);
+    await expect(select.locator("option:checked")).toHaveText(status);
   }
 
   

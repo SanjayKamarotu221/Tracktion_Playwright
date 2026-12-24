@@ -112,4 +112,30 @@ export class UsersPage extends BasePage {
     await expect(this.projectsLink).toBeVisible(); // every role has it: the menu is loaded
     await expect(this.usersLink).toBeHidden();
   }
+
+  /** Clicks Deactivate in the user's row and checks the confirmation pop-up, without confirming. */
+  async openDeactivateConfirmation(email: string) {
+    const name = (await this.userRow(email).getByRole('cell').first().innerText()).trim();
+    await this.userRow(email).getByRole('button', { name: `Deactivate ${name}`, exact: true }).click();
+    await expect(this.confirmHeading).toHaveText(`Deactivate ${name}`);
+    await expect(this.confirmMessage).toContainText(email, { ignoreCase: true });
+    await expect(this.cancelButton).toBeVisible();
+    await expect(this.confirmDeactivateButton).toBeVisible();
+    await this.captureScreenshot('deactivate-confirmation');
+  }
+
+  async cancelDeactivation() {
+    await this.cancelButton.click();
+    await expect(this.confirmHeading).toBeHidden();
+    await expect(this.confirmMessage).toBeHidden();
+    await expect(this.confirmDeactivateButton).toBeHidden();
+  }
+
+  /** Reads the status again from the server. */
+  async verifyUserActiveAfterReload(email: string) {
+    await this.page.reload();
+    await expect(this.heading).toBeVisible();
+    await this.findUser(email);
+    await this.verifyUserStatus(email, 'Active');
+  }
 }

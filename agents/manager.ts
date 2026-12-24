@@ -112,6 +112,7 @@ Agents (picked from your words, or force with --agent=...):
   explorer  explore the app and write a test plan + page-object code + spec
 
 Options:
+  --again            ask the AI again about a failure it could not repair before
   --auto             do everything alone: read the task file, pick the agent, write, run, heal locators
   --apply            make changes (default is a dry run that changes no code)
   --dry              only show which agent would be used
@@ -171,7 +172,7 @@ let verdict = '';
 /** Final word on a spec: only a real pass counts, anything else sets a failing exit code. */
 export async function conclude(specs: string[], res: RunResult) {
   const { printSkips, reasonLines } = await import('./healer/runner');
-  const { ADVICE } = await import('./healer/healer');
+  const { explain } = await import('./healer/healer');
   const { notCoveredOf } = await import('./explorer/explorer');
   const name = specs.join(', ') || 'all tests';
   const short = (s: string) => path.basename(s).replace(/\.spec\.ts.*$/, '');
@@ -199,7 +200,8 @@ export async function conclude(specs: string[], res: RunResult) {
       console.log(`       reason: ${reasonLines(f.message).join('\n               ')}`);
       if (f.locator) console.log(`       element not found or not unique: ${f.locator}`);
       if (f.frame) console.log(`       code: ${f.frame.file}:${f.frame.line}`);
-      console.log(`       what it means: ${ADVICE[f.kind] ?? 'the page has no single element matching this locator: it changed, did not load, or the locator is wrong.'}`);
+      explain(f).forEach((l, i) => console.log(`       ${i ? '              ' : 'what it means:'} ${redact(l)}`));
+      console.log(`       watch it:      npx playwright test ${f.specFile}:${f.specLine} --project=${f.project} --headed --workers=1`);
     }
   }
 }
@@ -247,7 +249,7 @@ export async function runAndHeal(specs: string[], project = 'chromium', first?: 
   const start = first ?? runTests(process.cwd(), specs, project);
   let res: RunResult = 'unstable' in start ? start : confirmFailures(process.cwd(), start, project);
   res = { ...res, passed: res.passed + res.flaky };
-  if (res.ok && res.failures.some((f) => f.kind === 'locator' || f.kind === 'other' || (fresh && f.kind === 'assertion'))) {
+  if (res.ok && res.failures.some((f) => f.kind === 'locator' || f.kind === 'other' || (fresh && (f.kind === 'assertion' || f.kind === 'data')))) {
     console.log('[manager] handing over to the healer');
     const { healer } = await import('./healer/healer');
     try {
@@ -339,6 +341,9 @@ async function preflight(agent: AgentName, roles: string[] = []): Promise<boolea
     const { readRoles, rolesText, roleProblems } = await import('./core/roles');
     await readRoles().catch(() => undefined);
     console.log(`[manager] accounts: ${rolesText() || 'roles could not be read, continuing without them'}`);
+    const { accountPrefixes } = await import('./core/context');
+    const absent = accountPrefixes().filter((p) => !process.env[`${p}_EMAIL`] || !process.env[`${p}_PASSWORD`]);
+    if (absent.length) console.log(`[manager] not filled in .env: ${absent.join(', ')} (tests that need them are skipped)`);
     const wrong = roleProblems(roles);
     if (wrong.length) {
       console.log(`[manager] RESULT: STOPPED, nothing was spent. This test case needs the right login:\n   - ${wrong.join('\n   - ')}\n   Correct it in .env (or in the application) and run again.`);

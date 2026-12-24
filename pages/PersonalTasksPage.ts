@@ -111,4 +111,68 @@ export class PersonalTasksPage extends BasePage {
     today.setHours(0, 0, 0, 0);
     return new Date(year, month - 1, day) < today;
   }
+
+  // ---------- Create, view and manage one task ----------
+
+  private taskSearch(): Locator {
+    return this.page.getByRole('textbox', { name: /^Search personal tasks by title or ID/ });
+  }
+
+  private taskRow(title: string): Locator {
+    return this.taskRows.filter({ has: this.page.getByRole('button', { name: title, exact: true }) });
+  }
+
+  async createTask(title: string, priority: 'Low' | 'Medium' | 'High') {
+    await this.page.getByRole('button', { name: 'New Task', exact: true }).click();
+    const dialog = this.page.getByRole('dialog', { name: 'New personal task' });
+    await dialog.getByRole('textbox', { name: 'TITLE' }).fill(title);
+    await dialog.getByRole('combobox', { name: 'PRIORITY' }).selectOption({ label: priority });
+    await dialog.getByRole('button', { name: 'Create task', exact: true }).click();
+    await expect(dialog).toBeHidden({ timeout: 15_000 });
+  }
+
+  /** Searches the task by its unique title, checks priority and status, and returns its ID. */
+  async verifyTaskListed(title: string, priority: string, status: string): Promise<string> {
+    const row = this.taskRow(title);
+    await this.findRecord({ search: this.taskSearch(), text: title, record: row });
+    await expect(row.getByRole('cell', { name: priority, exact: true })).toBeVisible();
+    await expect(row.locator('option:checked')).toHaveText(status);
+    return (await row.getByRole('button', { name: /^PT-\d+$/ }).innerText()).trim();
+  }
+
+  async verifyTaskIdIsUnique(taskId: string, title: string) {
+    await this.taskSearch().fill(taskId);
+    await expect(this.taskRows).toHaveCount(1);
+    await expect(this.taskRow(title)).toBeVisible();
+  }
+
+  async verifyTaskDetails(title: string, taskId: string) {
+    await this.taskRow(title).getByRole('button', { name: title, exact: true }).click();
+    const dialog = this.page.getByRole('dialog', { name: title, exact: true });
+    await expect(dialog.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    await expect(dialog).toContainText(taskId);
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(dialog).toBeHidden();
+  }
+
+  async verifyTaskActionsOffered(title: string) {
+    const row = this.taskRow(title);
+    await expect(row.getByRole('button', { name: `Edit "${title}"`, exact: true })).toBeEnabled();
+    await expect(row.getByRole('button', { name: `Delete "${title}"`, exact: true })).toBeEnabled();
+  }
+
+  async changeTaskStatus(title: string, status: StatusCard) {
+    // Wait for the save to be answered, so a later refresh cannot cancel it.
+    const saved = this.page.waitForResponse((response) => !['GET', 'OPTIONS'].includes(response.request().method()) && response.ok());
+    await this.taskRow(title).getByRole('combobox', { name: `Change status for ${title}`, exact: true }).selectOption({ label: status });
+    await saved;
+    await this.page.reload();
+  }
+
+  /** Call after openPersonalTasks(), which waits for this account's tasks to load. */
+  async verifyTaskNotVisible(title: string) {
+    await this.taskSearch().fill(title);
+    await expect(this.page.getByText('No tasks match the current filter.', { exact: true })).toBeVisible();
+    await expect(this.taskRow(title)).toHaveCount(0);
+  }
 }
