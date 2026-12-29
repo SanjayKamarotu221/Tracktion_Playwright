@@ -118,6 +118,26 @@ export function checkAccounts(root: string): Issue[] {
     })));
 }
 
+/** Keys the tests read that the GitHub workflow does not pass: green here, skipped or failing there. */
+export function checkWorkflow(root: string): Issue[] {
+  const dir = path.join(root, '.github', 'workflows');
+  if (!fs.existsSync(dir)) return [];
+  const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
+  const used = new Set(listSourceFiles(root).filter((f) => /^(tests|test-data|pages|fixtures)\//.test(f)).flatMap((f) =>
+    [...read(f).matchAll(/process\.env\.([A-Z][A-Z0-9_]*)|required\(\s*['"]([A-Z][A-Z0-9_]*)['"]/g)].map((m) => m[1] ?? m[2])));
+  // Only what .env.example lists: CI and optional switches (ACTION_SCREENSHOTS) are not needed there
+  const example = path.join(root, '.env.example');
+  const listed = fs.existsSync(example) ? fs.readFileSync(example, 'utf8') : '';
+  for (const k of used) if (!new RegExp(`^${k}=`, 'm').test(listed)) used.delete(k);
+  return fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).flatMap((f) => {
+    const file = `.github/workflows/${f}`;
+    const text = read(file);
+    if (!/playwright test|npm (run )?test/.test(text)) return [];
+    const missing = [...used].filter((k) => !new RegExp(`^\\s*${k}\\s*:`, 'm').test(text));
+    return missing.length ? [{ kind: 'env' as const, file, line: 0, col: 0, message: `${file} does not pass ${missing.join(', ')}: tests that need them are skipped or fail on GitHub. Add them there and as GitHub secrets` }] : [];
+  });
+}
+
 /** Is the application itself up? Saves a hunt for test bugs when it is not. */
 export async function checkApp(): Promise<string> {
   const url = process.env.BASE_URL;

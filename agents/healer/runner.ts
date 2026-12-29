@@ -77,6 +77,26 @@ export function missingValue(message: string): { wanted: string; offered: string
   return offered.length ? { wanted, offered } : undefined;
 }
 
+/** The expected text is there, only a separator between its parts (middle dot, bullet, bar) was not expected. */
+export function onlySeparatorDiffers(message: string): boolean {
+  const received = message.match(/^\s*Received(?: string)?:\s*"(.*)"\s*$/m)?.[1];
+  if (!received || !/[\u00b7\u2022|]/.test(received)) return false;
+  const plain = (s: string) => s.replace(/[\u00b7\u2022|]/g, ' ').replace(/\s+/g, ' ').trim();
+  const pattern = message.match(/^\s*Expected pattern:\s*\/(.*)\/([a-z]*)\s*$/m);
+  if (pattern) {
+    try {
+      const re = new RegExp(pattern[1], pattern[2].replace(/[gy]/g, ''));
+      return !re.test(received) && re.test(plain(received));
+    } catch {
+      return false; // cut off in the report: no statement
+    }
+  }
+  const part = message.match(/^\s*Expected substring:\s*"(.*)"\s*$/m)?.[1];
+  if (part) return !received.includes(part) && plain(received).includes(plain(part));
+  const whole = message.match(/^\s*Expected(?: string)?:\s*"(.*)"\s*$/m)?.[1];
+  return !!whole && whole !== received && plain(whole) === plain(received);
+}
+
 function classifyMessage(message: string): FailureKind {
   // Browser window closed or crashed (not by a test timeout): nothing in the script to repair
   if (/(page, context or browser|browser|context|page) has been closed|page crashed/i.test(message) && !/Test timeout of/i.test(message)) return 'closed';

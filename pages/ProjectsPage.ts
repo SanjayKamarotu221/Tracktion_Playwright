@@ -12,8 +12,7 @@ export class ProjectsPage extends BasePage {
   // ---------- Locators ----------
 
   readonly projectsMenu: Locator = this.page.getByRole("link", {
-    name: "Projects",
-  });
+    name: "Projects", exact: true });
 
   readonly projectsHeading: Locator = this.page.getByRole("heading", {
     name: "Projects",

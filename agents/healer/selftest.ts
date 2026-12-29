@@ -7,7 +7,7 @@ import os from 'os';
 import path from 'path';
 
 /** Independent parts, each in its own process and folder, side by side. */
-const PARTS = ['find', 'more', 'trick', 'wrong'];
+const PARTS = ['find', 'more', 'trick', 'wrong', 'rules'];
 const part = process.argv[2];
 
 const project = process.cwd();
@@ -153,6 +153,33 @@ async function main() {
 
   const { runTests } = await import('./runner');
   const { codeFor, explain, healer } = await import('./healer');
+
+  // Mistakes that really happened in this project: they must be recognised
+  if (part === 'rules') {
+    const { looseNames, ruleProblems } = await import('../explorer/explorer');
+    const { onlySeparatorDiffers } = await import('./runner');
+    const loose = (code: string) => ruleProblems('pages/X.ts', code).length;
+    check('button name without exact is refused', loose(`this.page.getByRole('button',{name:'Create'})`) === 1);
+    check('the same over several lines, and with a variable in the name', looseNames('page.getByRole("link", {\n  name: `Open ${title}`,\n})').length === 1);
+    check('exact name, regex name and other roles are fine', loose(`dialog.getByRole('button', { name: 'Create', exact: true }); page.getByRole('button', { exact: true, name: \`Open \${x}\` }); page.getByRole('button', { name: /^Create$/ }); page.getByRole('dialog', { name: 'New Action Item' })`) === 0);
+
+    const said = (expected: string, received: string) => `Error: expect(locator).toContainText(expected) failed\n\nLocator: getByRole('main')\n${expected}\n${received}\nTimeout: 7000ms\n`;
+    const page = 'Received string:  "No projectTeam A\u00b75 members\u00b7by Someone"';
+    check('only a separator differs (pattern)', onlySeparatorDiffers(said('Expected pattern: /Team A\\s*5 members?/', page)));
+    check('only a separator differs (text)', onlySeparatorDiffers(said('Expected substring: "Team A 5 members"', page)));
+    check('a wrong value is NOT called a separator', !onlySeparatorDiffers(said('Expected pattern: /Team A\\s*6 members?/', page)) && !onlySeparatorDiffers(said('Expected substring: "Team B 5 members"', page)));
+    const failure = { title: 't', specFile: '', specLine: 1, kind: 'assertion', message: said('Expected pattern: /Team A\\s*5 members?/', page) } as unknown as Parameters<typeof explain>[0];
+    check('the healer says it is the script', /problem of the script/.test(explain(failure).join(' ')));
+
+    const { checkWorkflow } = await import('../doctor/checks');
+    put('.env.example', 'ADMIN_EMAIL=\nTARGET_EMAIL=\n');
+    put('test-data/users.ts', `required('ADMIN_EMAIL'); required('TARGET_EMAIL'); process.env.OPTIONAL_SWITCH;`);
+    put('.github/workflows/qa.yml', 'run: npm run test:chrome\nenv:\n  ADMIN_EMAIL: x\n');
+    const env = checkWorkflow(root).map((i) => i.message).join();
+    check('doctor names a key that GitHub does not get', /does not pass TARGET_EMAIL:/.test(env), env);
+    server.close();
+    return;
+  }
 
   if (part === 'find') {
     const res = runTests(root, ['tests/cases.spec.ts'], 'chromium', 90_000, 3);

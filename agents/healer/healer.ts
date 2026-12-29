@@ -8,7 +8,7 @@ import { checkTs } from '../doctor/checks';
 import { frameworkDigest, LATE_RECORDS } from '../core/context';
 import { rolesText } from '../core/roles';
 import { relevantPages, ruleProblems } from '../explorer/explorer';
-import { confirmFailures, Failure, fitSnapshot, missingValue, pageSnapshot, printSkips, runTests, RunResult } from './runner';
+import { confirmFailures, Failure, fitSnapshot, missingValue, onlySeparatorDiffers, pageSnapshot, printSkips, runTests, RunResult } from './runner';
 
 export interface HealerOptions {
   root?: string;
@@ -40,6 +40,10 @@ export function explain(f: Failure): string[] {
   const missing = f.kind === 'data' ? missingValue(f.message) : undefined;
   const others = f.alsoPassed ?? [];
   const names = others.slice(0, 6).map((t) => t.split(' > ').pop()).join('; ');
+  if (f.kind === 'assertion' && onlySeparatorDiffers(f.message))
+    out.push('all expected values ARE on the page, only a separator between them (a dot or bar) differs. That is a problem of the script, not of the application: let the check allow the separator, and keep every value in it.');
+  if (/strict mode violation/i.test(f.message))
+    out.push('several elements match: the locator is too loose. Often a record left by another test has the same word in its title. Use exact: true or look inside the dialog, never .first().');
   if (missing) {
     out.push(`missing: "${missing.wanted}". Offered instead: ${missing.offered.slice(0, 15).join(', ')}${missing.offered.length > 15 ? ', ...' : ''}`);
     if (others.length) out.push(`the same test passes with other data (${names}), so the script itself works. Look at this account and its data.`);
@@ -165,6 +169,7 @@ async function llmHeal(root: string, file: string, fails: Failure[], mode: Mode 
       : 'Rules:\n- Change ONLY locator definitions (getByRole/getByLabel/getByText/getByTestId/locator/xpath arguments, accessible names, exact:true, .first()/.nth() only if the snapshot proves duplicates).\n') +
     (mode === 'steps' ? `- ${LATE_RECORDS} Use it when a record is missing after create / save, before you call it a bug of the application. Existing assertions stay, after this block.\n` : '') +
     '- Prefer getByRole/getByLabel/getByTestId over XPath/CSS when rewriting.\n' +
+    '- "strict mode violation" = the locator is too loose: add exact: true or look inside the dialog / row it belongs to. Do not use .first()/.nth() when that is enough.\n' +
     (fresh
       ? '- This script is NEW and never passed. An assertion the writer only guessed (wording of a message, a pop-up that closes by itself) may be corrected to what the page really shows. An assertion that checks an EXPECTED RESULT of the test case must stay as strict as it is.\n' +
         '- If the application contradicts an EXPECTED RESULT, return no patches and start the diagnosis with "APP BUG:". NEVER add waitForTimeout.\n'

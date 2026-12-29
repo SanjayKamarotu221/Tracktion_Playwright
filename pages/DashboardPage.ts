@@ -30,10 +30,10 @@ export class DashboardPage extends BasePage {
   
   // ---------- Locators ----------
 
-  readonly accountMenu = this.page.getByRole("button", {name: "Account menu",});
+  readonly accountMenu = this.page.getByRole("button", {name: "Account menu", exact: true });
   readonly myTicketsMenuItem = this.page.getByRole("menuitem", { name: "My Tickets", exact: true });
   readonly submitTicketMenuItem = this.page.getByRole("menuitem", { name: "Submit a Ticket", exact: true });
-  readonly logoutMenuItem = this.page.getByRole("menuitem", {name: "Logout",});
+  readonly logoutMenuItem = this.page.getByRole("menuitem", {name: "Logout", exact: true });
   readonly submitTicketDialog = this.page.getByRole("dialog", { name: "Submit a Ticket", exact: true });
   readonly ticketSubjectInput = this.submitTicketDialog.getByRole("textbox", { name: "Subject *", exact: true });
   readonly ticketCategorySelect = this.submitTicketDialog.getByRole("combobox", { name: "Category *", exact: true });
@@ -46,7 +46,7 @@ export class DashboardPage extends BasePage {
   readonly myTicketsHeading = this.page.getByRole("heading", { name: "My Tickets", exact: true });
   readonly myTicketsTable = this.page.getByRole("table", { name: "Your tickets", exact: true });
   readonly myTicketsSearch = this.page.getByRole("textbox", { name: /^Search your tickets by subject or number/ });
-  readonly clickonnewactionbutton = this.page.getByRole("button", {name: "+ New Action Item",});
+  readonly clickonnewactionbutton = this.page.getByRole("button", {name: "+ New Action Item", exact: true });
   // Filters panel
   readonly filtersButton = this.page.getByRole("button", {name: "Filters",exact: true,});
   readonly filtersDoneButton = this.page.getByRole("button", {name: "Done",exact: true,});
@@ -203,7 +203,7 @@ export class DashboardPage extends BasePage {
     await dialog.getByRole("combobox", { name: "Select", exact: true }).fill(assigneeName);
     await dialog.getByRole("option", { name: `${assigneeName} (${assigneeRole})`, exact: true }).click();
     await dialog.getByRole("combobox", { name: "Priority *" }).selectOption({ label: "Low" });
-    await dialog.getByRole("radio", { name: "No end date" }).check();
+    await dialog.getByRole("radio", { name: "No end date", exact: true }).check();
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
     await expect(dialog).toBeHidden({ timeout: 15_000 });
 
@@ -695,7 +695,7 @@ export class DashboardPage extends BasePage {
     const escapedProject = leadProject.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     await expect(dialog.locator('dt:text-is("Project roles") + dd')).toContainText(new RegExp(`Lead · [^·]*${escapedProject}`));
 
-    await dialog.getByRole("button", { name: "Close" }).first().click();
+    await dialog.getByRole("button", { name: "Close", exact: true }).first().click();
     await expect(dialog).toBeHidden();
   }
 
@@ -957,7 +957,7 @@ export class DashboardPage extends BasePage {
     await dialog.getByRole("combobox", { name: "Select", exact: true }).fill(assigneeName);
     await this.page.getByRole("option", { name: this.assigneePattern(assigneeName) }).click();
     await dialog.getByRole("combobox", { name: "Priority *" }).selectOption({ label: "Low" });
-    await dialog.getByRole("radio", { name: "No end date" }).check();
+    await dialog.getByRole("radio", { name: "No end date", exact: true }).check();
     await dialog.getByRole("textbox", { name: "Add a sub-task…", exact: true }).fill(details.subTask);
     await dialog.getByRole("button", { name: "Add", exact: true }).first().click();
     await expect(dialog.getByText(details.subTask, { exact: true })).toBeVisible();

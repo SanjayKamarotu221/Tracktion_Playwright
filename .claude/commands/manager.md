@@ -36,6 +36,8 @@ OpenRouter) unless the task says to use OpenRouter. Read `agents/framework-rules
 - **doctor**: run the free step, fix the reported issues with minimal edits, repeat until healthy.
 - **healer**: run the free step. Fix only `[locator]` failures, in `pages/`, using the printed page snapshot file.
   Report other failures with their reason. Re-run the fixed tests.
+  One exception: when the report says that only a separator differs, let the check allow it and keep every value.
+  Fails on GitHub but passes here: compare the account in the GitHub secret with `.env` first (ask the user, never print it).
 - **explorer**:
   1. Run the capture step. It logs in, saves a page snapshot and screenshot, and for an Excel ID writes the steps to
      `specs/<ID>.md`. For a story, add `--role=` and `--url=` when it names a user or page.
@@ -50,6 +52,8 @@ OpenRouter) unless the task says to use OpenRouter. Read `agents/framework-rules
 
 Then execute the spec: `npx playwright test <spec> --project=chromium`. When it passes, prove it:
 `npx playwright test <spec> --project=chromium --repeat-each=3 --workers=2` (`--workers=1` when it uses `targetUser`).
+If a class in `pages/` changed, also run the other specs that use it. Several failures: fix them all, then run
+`npx playwright test --project=chromium` once. If the user asked for a push, push once at the end, not after every fix.
 If the test case is unclear, ask the user before writing code.
 
 ## Rules

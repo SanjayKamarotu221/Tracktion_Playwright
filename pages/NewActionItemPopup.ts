@@ -12,7 +12,7 @@ readonly Enterassigne = this.page.locator("//input[@id='ai-assignee']");
 readonly EnterGRPassigne = this.page.locator("//input[@id='ai-group']");
 readonly selecttheAssigne =this.page.locator("//button[text()='Sanjay Kamarotu (Member)']");
 readonly selecttheGRPAssigne =this.page.locator("//button[text()='Test GRP S (2 members)']");
-readonly noEndDateRadio = this.page.getByRole('radio', { name: 'No end date' });
+readonly noEndDateRadio = this.page.getByRole('radio', { name: 'No end date', exact: true });
 readonly selectPriority = this.page.getByRole('combobox',{name:'Priority '});
 readonly Clickoncreate = this.dialog.getByRole('button', { name: 'Create', exact: true });
 readonly ClickonGroup = this.page.locator("//button[text()='Group']");
