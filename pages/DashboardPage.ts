@@ -1002,7 +1002,365 @@ export class DashboardPage extends BasePage {
     );
     await select.selectOption({ label: status });
     expect((await saved).ok(), `saving status ${status}`).toBe(true);
-    await expect(select.locator("option:checked")).toHaveText(status);
+    // Completing a recurring item adds a Pending row with the same title, so two rows can match
+    await expect(select.locator("option:checked").filter({ hasText: status })).toHaveCount(1);
+  }
+
+  // ---------- Title search and due date range ----------
+
+  /** DD-MM-YYYY, the format the application shows. */
+  private formatDueDate(date: Date): string {
+    const two = (n: number) => String(n).padStart(2, "0");
+    return `${two(date.getDate())}-${two(date.getMonth() + 1)}-${date.getFullYear()}`;
+  }
+
+  private async openRowEditDialog(title: string): Promise<Locator> {
+    await this.titledRow(title).getByRole("button", { name: "More actions", exact: true }).click();
+    await this.page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+    const dialog = this.page.getByRole("dialog", { name: /^Edit Action Item TRAC-\d+$/ });
+    await expect(dialog.getByRole("textbox", { name: "Title *", exact: true })).toHaveValue(title);
+    return dialog;
+  }
+
+  /** Sets Repeat on a listed item through Edit and saves. */
+  async changeRepeat(title: string, repeat: "Daily" | "Weekly" | "Monthly") {
+    const dialog = await this.openRowEditDialog(title);
+    const select = dialog.getByRole("combobox", { name: "Repeat", exact: true });
+    await select.selectOption({ label: repeat });
+    await expect(select.locator("option:checked")).toHaveText(repeat);
+    await dialog.getByRole("button", { name: "Save Changes", exact: true }).click();
+    await expect(dialog).toBeHidden({ timeout: 15_000 });
+  }
+
+  /** Reloads, then checks the recurrence in the item's row and in its Edit dialog. */
+  async verifySavedRepeat(title: string, repeat: "Daily" | "Weekly" | "Monthly") {
+    await this.page.reload();
+    await this.findRecord({
+      search: this.searchInput,
+      text: title,
+      record: this.titledRow(title).getByRole("cell", { name: `${title} Repeats ${repeat.toLowerCase()}`, exact: true }),
+    });
+    await this.captureScreenshot(`repeat-${repeat}`);
+
+    const dialog = await this.openRowEditDialog(title);
+    await expect(
+      dialog.getByRole("combobox", { name: "Repeat", exact: true }).locator("option:checked"),
+    ).toHaveText(repeat);
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toBeHidden();
+  }
+
+  /** Creates an individual item (Low) with a due date and, optionally, a recurrence. */
+  async createDatedItem(title: string, assigneeName: string, dueDate: Date, repeat?: "Daily" | "Weekly" | "Monthly", description?: string) {
+    await this.openNewActionItem();
+    const dialog = this.newActionItemDialog;
+    await dialog.getByRole("textbox", { name: "Title *", exact: true }).fill(title);
+    if (description) {
+      await dialog.getByRole("textbox", { name: "Description", exact: true }).fill(description);
+    }
+    await dialog.getByRole("button", { name: "Individual", exact: true }).click();
+    await dialog.getByRole("combobox", { name: "Select", exact: true }).fill(assigneeName);
+    const option = this.page.getByRole("option", { name: this.assigneePattern(assigneeName) });
+    await expect(option, `test data: assignee "${assigneeName}" is needed`).toBeVisible();
+    await option.click();
+    await dialog.getByRole("combobox", { name: "Priority *" }).selectOption({ label: "Low" });
+    await dialog.getByRole("textbox", { name: "Due date", exact: true }).fill(this.formatDueDate(dueDate));
+    if (repeat) {
+      const select = dialog.getByRole("combobox", { name: "Repeat", exact: true });
+      await select.selectOption({ label: repeat });
+      await expect(select.locator("option:checked")).toHaveText(repeat);
+    }
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(dialog).toBeHidden({ timeout: 15_000 });
+  }
+
+  /** Key and Project value of the single listed item with this title. */
+  async readListedItem(title: string): Promise<{ key: string; project: string }> {
+    const row = this.titledRow(title);
+    const key = (await row.getByRole("button", { name: /^TRAC-\d+$/ }).innerText()).trim();
+    const project = (await (await this.rowCell(row, "Project")).innerText()).trim();
+    return { key, project };
+  }
+
+  /** After a recurring item is completed: checks the original and the new occurrence with the same title. */
+  async verifyNextOccurrence(
+    title: string,
+    original: { key: string; project: string },
+    expected: { description: string; priority: string; assignee: string; repeat: "Daily" | "Weekly" | "Monthly"; dueDate: Date },
+  ) {
+    const originalRow = this.titledRow(title).filter({
+      has: this.page.getByRole("button", { name: original.key, exact: true }),
+    });
+    const nextRow = this.titledRow(title).filter({
+      hasNot: this.page.getByRole("button", { name: original.key, exact: true }),
+    });
+
+    await this.page.reload();
+    await this.findRecord({ search: this.searchInput, text: title, record: nextRow });
+    await expect(this.titledRow(title), "the completed item and one new occurrence").toHaveCount(2);
+
+    const statusOf = (row: Locator) =>
+      row.getByRole("combobox", { name: `Change status for ${title}`, exact: true }).locator("option:checked");
+    await expect(statusOf(originalRow)).toHaveText("Completed");
+    await expect(statusOf(nextRow)).toHaveText("Pending");
+    await expect(await this.rowCell(nextRow, "Due Date")).toHaveText(this.formatDueDate(expected.dueDate));
+    await expect(await this.rowCell(nextRow, "Priority")).toHaveText(expected.priority);
+    await expect(await this.rowCell(nextRow, "Assigned To")).toHaveText(expected.assignee);
+    await expect(await this.rowCell(nextRow, "Project")).toHaveText(original.project);
+    await expect(
+      nextRow.getByRole("cell", { name: `${title} Repeats ${expected.repeat.toLowerCase()}`, exact: true }),
+    ).toBeVisible();
+    await this.captureScreenshot(`next-occurrence-${expected.repeat}`);
+
+    const nextKey = (await nextRow.getByRole("button", { name: /^TRAC-\d+$/ }).innerText()).trim();
+    await nextRow.getByRole("button", { name: "More actions", exact: true }).click();
+    await this.page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+    const dialog = this.editItemDialog(nextKey);
+    await expect(dialog.getByRole("textbox", { name: "Title *", exact: true })).toHaveValue(title);
+    await expect(dialog.getByRole("textbox", { name: "Description", exact: true })).toHaveValue(expected.description);
+    await expect(
+      dialog.getByRole("combobox", { name: "Repeat", exact: true }).locator("option:checked"),
+    ).toHaveText(expected.repeat);
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toBeHidden();
+  }
+
+  async verifyDatedItemListed(title: string, dueDate: Date) {
+    const row = this.titledRow(title);
+    await this.findRecord({ search: this.searchInput, text: title, record: row });
+    await expect(await this.rowCell(row, "Due Date")).toContainText(this.formatDueDate(dueDate));
+  }
+
+  private async readListedRows(): Promise<{ key: string; title: string; due: string }[]> {
+    const headers = (await this.itemsTable.getByRole("columnheader").allTextContents()).map((h) =>
+      h.trim().toLowerCase(),
+    );
+    const columns = {
+      key: headers.indexOf("key"),
+      title: headers.indexOf("title"),
+      due: headers.indexOf("due date"),
+    };
+    return this.itemRows.evaluateAll((rows, index) =>
+      rows.map((row) => {
+        const cells = row.querySelectorAll('td, [role="cell"]');
+        return {
+          key: (cells[index.key]?.textContent ?? "").trim(),
+          title: (cells[index.title]?.querySelector("button")?.textContent ?? "").trim(),
+          due: (cells[index.due]?.textContent ?? "").trim(),
+        };
+      }),
+      columns,
+    );
+  }
+
+  /** Searches by title and checks that exactly these items are the result. */
+  async verifyTitleSearchResults(text: string, titles: string[]) {
+    await this.searchActionItem(text);
+    await expect
+      .poll(async () => (await this.readListedRows()).map((r) => r.title).sort(), {
+        message: `items listed for the search "${text}"`,
+        timeout: 20_000,
+      })
+      .toEqual([...titles].sort());
+    await expect
+      .poll(() => this.statusCount("Total"), { message: "Total tile for the search result" })
+      .toBe(titles.length);
+    await this.captureScreenshot(`search-${titles.length}-results`);
+  }
+
+  /** Picks From and To in the Due date calendar of the Filters panel. */
+  async applyDueDateRange(from: Date, to: Date) {
+    await this.openFilters();
+    await this.page.getByRole("button", { name: "Any", exact: true }).click();
+
+    const month = this.page.getByRole("button", { name: "Choose month and year", exact: true });
+    const target = from.toLocaleString("en-US", { month: "long", year: "numeric" });
+    await expect(month).toBeVisible();
+    if ((await month.innerText()).trim() !== target) {
+      await this.page.getByRole("button", { name: "Next month", exact: true }).click();
+    }
+    await expect(month).toHaveText(target);
+
+    await this.page.getByRole("button", { name: String(from.getDate()), exact: true }).click();
+    await this.page.getByRole("button", { name: String(to.getDate()), exact: true }).click();
+    await expect(
+      this.page.getByRole("button", { name: `${this.formatDueDate(from)} – ${this.formatDueDate(to)}`, exact: true }),
+    ).toBeVisible();
+    await this.filtersDoneButton.click();
+    await expect(this.filtersDoneButton).toBeHidden();
+  }
+
+  /** Reads every page of Individual assignments and checks each due date against the range. */
+  async verifyDueDateRangeResults(from: Date, to: Date, present: string[], absent: string[]) {
+    const sortable = (dmy: string) => dmy.split("-").reverse().join("");
+    const first = sortable(this.formatDueDate(from));
+    const last = sortable(this.formatDueDate(to));
+    const inRange = (due: string) => {
+      const date = due.match(/\d{2}-\d{2}-\d{4}/)?.[0];
+      return !!date && sortable(date) >= first && sortable(date) <= last;
+    };
+
+    await expect
+      .poll(
+        async () => {
+          const rows = await this.readListedRows();
+          return rows.length > 0 && rows.every((r) => inRange(r.due));
+        },
+        { message: "the list should show only items due within the range", timeout: 20_000 },
+      )
+      .toBe(true);
+
+    const all = await this.readAllPages(
+      () => this.readListedRows(),
+      (r) => r.key,
+      () => this.sectionCount("Individual assignments"),
+    );
+    expect(
+      all.filter((r) => !inRange(r.due)).map((r) => `${r.key} ${r.due}`),
+      "items listed with a due date outside the range",
+    ).toEqual([]);
+
+    const titles = all.map((r) => r.title);
+    for (const title of present) expect(titles, "item due within the range").toContain(title);
+    for (const title of absent) expect(titles, "item due outside the range").not.toContain(title);
+    await this.captureScreenshot("due-date-range");
+  }
+
+  // ---------- Edit group assignment ----------
+
+  /** Creates a group assignment for a group with 2 to 8 members and returns the group. */
+  async createGroupAssignment(title: string, priority: string, dueDate: string) {
+    const group = await this.selectGroupWithUpToEightMembers();
+    const dialog = this.newActionItemDialog;
+    await dialog.getByRole("textbox", { name: "Title *", exact: true }).fill(title);
+    await dialog.getByRole("combobox", { name: "Priority *" }).selectOption({ label: priority });
+    await dialog.getByRole("textbox", { name: "Due date", exact: true }).fill(dueDate);
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(this.page.getByText("New Action Item Created Successfully", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(dialog).toBeHidden();
+    return group;
+  }
+
+  /** Reloads and searches until the card of this title is the only group assignment listed. */
+  private async findGroupAssignment(title: string) {
+    await this.page.reload();
+    await this.findRecord({
+      search: this.searchInput,
+      text: title,
+      record: this.main.getByText(title, { exact: true }).first(),
+      prepare: () => this.showSection("Group assignments"),
+    });
+    await expect(this.groupCardCheckboxes, `only the card of "${title}" should be listed`).toHaveCount(1);
+  }
+
+  /** Opens Edit on the only listed group card. Returns the dialog and the number of members it applies to. */
+  private async openGroupEditDialog(title: string): Promise<{ dialog: Locator; members: number }> {
+    const key = (await this.main.getByRole("button", { name: /^TRAC-\d+$/ }).innerText()).trim();
+    const edit = this.main.getByRole("button", { name: "Edit", exact: true });
+    await expect(edit, "Edit option of the group assignment").toBeVisible();
+    await edit.click();
+    const dialog = this.editItemDialog(key);
+    await expect(dialog.getByRole("textbox", { name: "Title *", exact: true })).toHaveValue(title);
+    const note = dialog.getByText(/changes apply to all \d+ members?/);
+    await expect(note).toBeVisible();
+    const members = Number((await note.innerText()).match(/apply to all (\d+) member/)?.[1] ?? 0);
+    return { dialog, members };
+  }
+
+  /** Edits a group assignment and returns the number of members the dialog said it applies to. */
+  async editGroupAssignment(
+    title: string,
+    changes: { title: string; description: string; priority: string; dueDate: string },
+  ): Promise<number> {
+    await this.findGroupAssignment(title);
+    const { dialog, members } = await this.openGroupEditDialog(title);
+    await dialog.getByRole("textbox", { name: "Title *", exact: true }).fill(changes.title);
+    await dialog.getByRole("textbox", { name: "Description", exact: true }).fill(changes.description);
+    await dialog.getByRole("combobox", { name: "Priority *" }).selectOption({ label: changes.priority });
+    await dialog.getByRole("textbox", { name: "Due date", exact: true }).fill(changes.dueDate);
+    await dialog.getByRole("button", { name: "Save Changes", exact: true }).click();
+    await expect(dialog).toBeHidden({ timeout: 15_000 });
+    return members;
+  }
+
+  /** Reloads and checks the saved values on the group card and in its Edit dialog. */
+  async verifyGroupAssignmentSaved(
+    expected: { title: string; description: string; priority: string; dueDate: string },
+    groupName: string,
+    members: number,
+  ) {
+    await this.findGroupAssignment(expected.title);
+    await expect(this.main).toContainText(
+      new RegExp(`${escapeRegex(expected.title)}\\s*${expected.priority}\\s*Pending`),
+    );
+    await expect(this.main).toContainText(new RegExp(`${escapeRegex(groupName)}\\s*${members} members?`));
+    await expect(this.main).toContainText(new RegExp(`Due\\s*${expected.dueDate}`));
+    await this.captureScreenshot("group-assignment-edited");
+
+    const { dialog, members: savedMembers } = await this.openGroupEditDialog(expected.title);
+    expect(savedMembers, "members the assignment applies to after the edit").toBe(members);
+    await expect(dialog.getByRole("textbox", { name: "Description", exact: true })).toHaveValue(expected.description);
+    await expect(dialog.getByRole("combobox", { name: "Priority *" }).locator("option:checked")).toHaveText(expected.priority);
+    await expect(dialog.getByRole("textbox", { name: "Due date", exact: true })).toHaveValue(expected.dueDate);
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toBeHidden();
+  }
+
+  // ---------- No end date ----------
+
+  /** Creates an individual item (Low) with No end date and the given links, and checks the success message. */
+  async createNoEndDateItem(title: string, assigneeName: string, links: { label: string; url: string }[]) {
+    await this.openNewActionItem();
+    const dialog = this.newActionItemDialog;
+    await expect(dialog).toBeVisible();
+
+    const noEndDate = dialog.getByRole("radio", { name: "No end date", exact: true });
+    await noEndDate.check();
+    await expect(noEndDate).toBeChecked();
+    await expect(dialog.getByRole("textbox", { name: "Due date", exact: true })).toBeHidden();
+
+    await dialog.getByRole("textbox", { name: "Title *", exact: true }).fill(title);
+    await dialog.getByRole("button", { name: "Individual", exact: true }).click();
+    await dialog.getByRole("combobox", { name: "Select", exact: true }).click();
+    const option = this.page.getByRole("option", { name: `${assigneeName} (Employee)`, exact: true });
+    await expect(option, `test data: assignee "${assigneeName}" is needed`).toBeVisible();
+    await option.click();
+    await dialog.getByRole("combobox", { name: "Priority *" }).selectOption({ label: "Low" });
+
+    const urlInput = dialog.getByRole("textbox", { name: "https://…", exact: true });
+    // The Links section follows the Checklist section, so its Add button is the last one
+    const addLink = dialog.getByRole("button", { name: "Add", exact: true }).last();
+    for (const link of links) {
+      await dialog.getByRole("textbox", { name: "Label (e.g. Design assets)", exact: true }).fill(link.label);
+      await dialog
+        .getByRole("combobox")
+        .filter({ has: this.page.getByRole("option", { name: "Jira ticket", exact: true }) })
+        .selectOption({ label: "Other" });
+      await urlInput.fill(link.url);
+      await expect(addLink, "Add button of the Links section").toBeEnabled();
+      await addLink.click();
+      await expect(urlInput).toHaveValue("");
+      await expect(dialog.getByText(link.label).first()).toBeVisible();
+    }
+    await this.captureScreenshot("no-end-date-form");
+
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(this.page.getByText("New Action Item Created Successfully", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(dialog).toBeHidden();
+  }
+
+  /** Reloads, then checks that the item has no due date in the list and in its Edit dialog. */
+  async verifyNoEndDateItemSaved(title: string) {
+    await this.page.reload();
+    const row = this.titledRow(title);
+    await this.findRecord({ search: this.searchInput, text: title, record: row });
+    await expect(await this.rowCell(row, "Due Date")).toHaveText("—");
+    await this.captureScreenshot("no-end-date-listed");
+
+    const dialog = await this.openRowEditDialog(title);
+    await expect(dialog.getByRole("radio", { name: "No end date", exact: true })).toBeChecked();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toBeHidden();
   }
 
   

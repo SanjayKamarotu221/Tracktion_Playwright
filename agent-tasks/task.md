@@ -1,1 +1,1 @@
-Hello Manager, I can see one test script is failing can you pllease fix that
+Hello Manager, can you please why this script is failing TC-SMO-022 once you're done with the fixing, execute it and let me know. Thankyou. 
