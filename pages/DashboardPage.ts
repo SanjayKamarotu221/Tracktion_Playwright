@@ -1293,7 +1293,7 @@ export class DashboardPage extends BasePage {
     await expect(this.main).toContainText(
       new RegExp(`${escapeRegex(expected.title)}\\s*${expected.priority}\\s*Pending`),
     );
-    await expect(this.main).toContainText(new RegExp(`${escapeRegex(groupName)}\\s*${members} members?`));
+    await expect(this.main).toContainText(new RegExp(`${escapeRegex(groupName)}\\s*·?\\s*${members} members?`));
     await expect(this.main).toContainText(new RegExp(`Due\\s*${expected.dueDate}`));
     await this.captureScreenshot("group-assignment-edited");
 
