@@ -14,7 +14,7 @@ readonly selecttheAssigne =this.page.locator("//button[text()='Sanjay Kamarotu (
 readonly selecttheGRPAssigne =this.page.locator("//button[text()='Test GRP S (2 members)']");
 readonly noEndDateRadio = this.page.getByRole('radio', { name: 'No end date' });
 readonly selectPriority = this.page.getByRole('combobox',{name:'Priority '});
-readonly Clickoncreate = this.page.getByRole('button',{name:'Create'});
+readonly Clickoncreate = this.dialog.getByRole('button', { name: 'Create', exact: true });
 readonly ClickonGroup = this.page.locator("//button[text()='Group']");
 readonly titleInput = this.dialog.getByRole('textbox', { name: 'Title *', exact: true });
 /** By id: its accessible name is the placeholder, which changes ("Select" / "Select a project first…"). */
