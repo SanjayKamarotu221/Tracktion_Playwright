@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { ask, parseJson } from '../core/llm';
 import { frameworkDigest } from '../core/context';
-import { checkAccounts, checkApp, checkConflicts, checkEnv, checkLoad, checkTs, Issue } from './checks';
+import { checkAccounts, checkApp, checkConflicts, checkEnv, checkLoad, checkTs, checkWorkflow, Issue } from './checks';
 import { doctorAllow, fixDidYouMean, fixRelativeImports, fixStrayMarkers, missingPackages, Patch } from './fixes';
 import { Transaction } from '../core/patch';
 
@@ -20,7 +20,7 @@ export interface DoctorOptions { root?: string; apply?: boolean; maxRounds?: num
 
 
 function collect(root: string): { actionable: Issue[]; envIssues: Issue[] } {
-  const envIssues = [...checkEnv(root), ...checkAccounts(root)];
+  const envIssues = [...checkEnv(root), ...checkAccounts(root), ...checkWorkflow(root)];
   const conflicts = checkConflicts(root);
   if (conflicts.length) return { actionable: conflicts, envIssues };
   const ts = checkTs(root);

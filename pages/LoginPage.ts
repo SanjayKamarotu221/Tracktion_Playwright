@@ -18,8 +18,7 @@ export class LoginPage extends BasePage {
     name: "password",
   });
   readonly signInButton: Locator = this.page.getByRole("button", {
-    name: "Sign In",
-  });
+    name: "Sign In", exact: true });
   /** Shown on the login form when sign-in fails, e.g. "Invalid credentials". */
   readonly loginError: Locator = this.page.getByRole("alert");
 

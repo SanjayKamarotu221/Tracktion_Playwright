@@ -28,7 +28,7 @@ export class PersonalTasksPage extends BasePage {
       .filter({ has: page.getByRole('combobox', { name: /^Change status for / }) });
     this.taskIds = this.taskRows.getByRole('button', { name: /^PT-\d+$/ });
     this.pageSizeSelect = page.getByRole('combobox', { name: 'Records per page' });
-    this.nextPageButton = page.getByRole('button', { name: 'Next page' });
+    this.nextPageButton = page.getByRole('button', { name: 'Next page', exact: true });
     this.firstPageButton = page.getByRole('button', { name: 'Page 1', exact: true });
   }
 

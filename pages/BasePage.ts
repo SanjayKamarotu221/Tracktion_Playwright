@@ -41,7 +41,7 @@ export class BasePage {
    * data meanwhile, so the list is read again until both agree.
    */
   async readAllPages<T>(readPage: PageReader<T>, keyOf: (record: T) => string, total?: () => Promise<number>): Promise<T[]> {
-    const next = this.pagination.getByRole('button', { name: 'Next page' });
+    const next = this.pagination.getByRole('button', { name: 'Next page', exact: true });
     const first = this.pagination.getByRole('button', { name: 'Page 1', exact: true });
     const current = this.pagination.locator('[aria-current]');
     const firstKey = async () => (await readPage()).map(keyOf)[0];

@@ -86,7 +86,7 @@ export class LeadershipPage extends BasePage {
     await expect(this.queueTab(tab)).toHaveAttribute('aria-selected', 'true');
 
     const table = this.main.getByRole('table').last();
-    const next = this.main.getByRole('navigation', { name: 'Pagination' }).getByRole('button', { name: 'Next page' });
+    const next = this.main.getByRole('navigation', { name: 'Pagination' }).getByRole('button', { name: 'Next page', exact: true });
     const days: number[] = [];
     for (let guard = 0; guard < 100; guard++) {
       const rows = table.getByRole('row').filter({ has: this.page.getByRole('cell') });

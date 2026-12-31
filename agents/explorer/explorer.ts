@@ -141,7 +141,7 @@ async function propose(root: string, o: ExplorerOptions, cap: PageCapture, other
     'Create a new page class (pages/<Name>Page.ts, extends BasePage from "./BasePage", locators as readonly fields) ONLY for a page that has no class, ' +
     'and register it in fixtures/test-fixtures.ts with patches (import, type Pages entry, fixture).\n' +
     "- Credentials only from test-data/users.ts exports; guard optional accounts with test.skip(!hasCredentials('PREFIX'), '...').\n" +
-    '- Locators must use names that appear in the PAGE snapshot. Prefer getByRole/getByLabel/getByText, exact: true when a name can match several elements.\n' +
+    '- Locators must use names that appear in the PAGE snapshot. Prefer getByRole/getByLabel/getByText. A text name of a button, link, menuitem, tab, option, checkbox or radio ALWAYS has exact: true. Look for a button of a dialog inside the dialog.\n' +
     '- Verifications live in page methods named verify*, using web-first assertions (await expect(locator).toBeVisible()...). No waitForTimeout.\n' +
     '- A test must really prove the expected result. If the page or request lacks the information to prove it, write that in the plan as "Not covered"; never write a weaker check that always passes.\n' +
     '- OBSERVED WALKTHROUGH is the truth about what happens after each click: use its names, messages, pop-ups and closing buttons (Done, Close) exactly. A name that starts with other text there is not exact. Lines marked FAILED did not work, do not copy them.\n' +
@@ -190,6 +190,12 @@ async function propose(root: string, o: ExplorerOptions, cap: PageCapture, other
 }
 
 
+/** Clickable elements looked up by a text name without exact: true. A regex name is a choice of the writer and is left alone. */
+export function looseNames(content: string): string[] {
+  const flat = content.replace(/\$\{[^{}]*\}/g, '$'); // `${title}` has braces of its own
+  return [...flat.matchAll(/getByRole\(\s*(['"])(?:button|link|menuitem|tab|option|checkbox|radio)\1\s*,\s*\{(?![^{}]*\bexact:\s*true)[^{}]*?\bname:\s*['"`][^{}]*\}/g)].map((m) => m[0].replace(/\s+/g, ' '));
+}
+
 export function ruleProblems(rel: string, content: string): string[] {
   const out: string[] = [];
   if (containsSecret(content)) out.push(`${rel}: contains a value from .env (hardcoded credential/URL)`);
@@ -199,6 +205,7 @@ export function ruleProblems(rel: string, content: string): string[] {
   each(/\bforce:\s*true/g, 'force: true hides a real problem');
   each(/\blocator\(\s*['"`](?:xpath=|\(*\.{0,2}\/\/)[^)]*/g, 'XPath locator, use getByRole / getByLabel or a stable id');
   each(/\bcatch\s*(?:\([^)]*\)\s*)?\{\s*\}|\.catch\(\s*\(\w*\)\s*=>\s*(?:\{\s*\}|undefined|null)\s*\)/g, 'empty catch hides a failure');
+  looseNames(content).forEach((l) => out.push(`${rel}: name without exact: true also matches longer names (a list item titled "... create ..."), add exact: true: ${l.slice(0, 100)}`));
   if (rel.endsWith('.spec.ts')) {
     each(/\b(?:test|describe)\.only\b/g, 'only would switch off all other tests');
     each(/\b(?:re)?(?:de)?(?:activate|disable|suspend|changeRole|changePassword|setPassword|resetPassword)\w*\([^;]*?\b(?:adminUser|superAdminUser|validUser|managerUser|leadUser|leadershipUser|employeeUser)\b/gi, 'changes an account other tests log in with, use targetUser');

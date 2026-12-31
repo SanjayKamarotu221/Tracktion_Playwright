@@ -24,6 +24,8 @@ LISTS AND COUNTS
 
 TEST DATA
 - Create the records the test needs, named "AUTO <test case ID> <Date.now()>". Do not depend on existing projects, groups, items or people by name; if one is unavoidable, check first that it exists and fail with a message that names it.
+- A record name is only "AUTO <test case ID> <Date.now()>", plus "edited" after an edit. No words that are also buttons (create, save, delete, add, close): the list shows the title as a button, and other tests then find two.
+- Data tables per role: every project, group or person must be offered to THAT account. A value that works for Admin may not exist for Lead or Employee.
 - Clean up in test.afterEach (it also runs after a failure or timeout and never hides the real error), working from any state: delete ONLY records this test created, found by their exact unique name, when the application offers delete. This cleanup is always allowed. Never delete or edit anything else. If delete is not possible, say so in the plan.
 
 ACCOUNTS
@@ -31,9 +33,14 @@ ACCOUNTS
 - If TARGET does not have the role the test case needs, ask. Do not take another account.
 - Tests that change TARGET must not run at the same time as each other; run them with --workers=1.
 - Never assume two roles see the same page, fields or options.
+- A test for one role uses the account of that role: USER is the Super Admin. A test that passes here and fails on GitHub on a missing menu, link or person usually means that the GitHub secret holds another account than .env. Compare those first, do not change the script.
+- A new .env key must also be passed in .github/workflows, otherwise its tests are skipped or fail on GitHub.
 
 STABILITY
-- No waitForTimeout. Use web-first assertions. Use exact: true when a role name can match several elements.
+- No waitForTimeout. Use web-first assertions. Always use exact: true with a text name of a button, link, menuitem, tab, option, checkbox or radio: without it 'Create' also matches a list item titled "... create Monthly". For a name that changes use a regex with ^ and $.
+- Look for a button of a dialog inside that dialog (dialog.getByRole(...)), not on the whole page: the list behind it is still there.
+- "strict mode violation" means the locator is too loose: make it exact or look inside the dialog / row. Never .first() or .nth() to silence it.
+- Text put together from several elements can contain separators (a middle dot, a bar) that the snapshot does not show. Check each value in its own element, or allow the separator between them. Never drop a value from the check.
 - Locators: role and accessible name first, stable id second. No XPath, no CSS classes. Names come from a snapshot, never from memory.
 - A saved record can appear late: reload and search again with toPass. Never repeat the create / save step.
 - Tests must be independent (fullyParallel is on): no shared state, no required order.
@@ -41,5 +48,7 @@ STABILITY
 
 DONE MEANS
 - One pass is not enough. Run: npx playwright test <spec> --project=chromium --repeat-each=3 --workers=2 (tests that change TARGET: --workers=1). All must pass, with no skips.
+- After a change in a shared page method, also run the other specs that use it. Records left by one test must not break another: run the new spec again after the others.
+- Several failures: collect them all, fix them all, run them, then the whole chromium suite. Push once, and only when the user asked for a push.
 - Report PASSED, FAILED or PARTLY DONE. It is PARTLY DONE when anything is skipped or "Not covered"; list what is missing.
 - If the application contradicts the expected result, report a possible bug. Never change the assertion to get a pass.
