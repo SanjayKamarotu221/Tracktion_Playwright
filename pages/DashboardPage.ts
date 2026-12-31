@@ -194,6 +194,34 @@ export class DashboardPage extends BasePage {
     await this.searchInput.fill(title);
   }
 
+  async deleteOwnActionItem(title: string) {
+    if (!/^AUTO TC-SMO-(?:016|017) \d{9,}$/.test(title)) {
+      throw new Error(`"${title}" was not created by TC-SMO-016/017 and is never deleted`);
+    }
+
+    await this.openDashboard();
+    const row = this.titledRow(title);
+    const noMatch = this.page.getByText("No individual assignments match the current filters.", { exact: true }).first();
+    await this.searchInput.fill(title);
+    await expect(row.or(noMatch)).toBeVisible({ timeout: 15_000 });
+    if (await noMatch.isVisible()) return;
+
+    const moreActions = row.getByRole("button", { name: "More actions", exact: true });
+    await moreActions.hover();
+    await moreActions.press("Enter");
+    const deleteAction = this.page.getByRole("menuitem", { name: "Delete", exact: true });
+    await expect(deleteAction).toBeVisible();
+    await deleteAction.click();
+    const confirmation = this.page.getByRole("dialog", { name: "Delete action item", exact: true });
+    await expect(confirmation).toContainText(`Delete "${title}"?`);
+    await confirmation.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(confirmation).toBeHidden();
+
+    await this.openDashboard();
+    await this.searchInput.fill(title);
+    await expect(noMatch).toBeVisible();
+  }
+
   /** Creates an individually assigned item (Low, no end date) and returns its key and title. */
   async createOwnIndividualItem(title: string, assigneeName: string, assigneeRole = "Employee") {
     await this.openNewActionItem();
@@ -799,11 +827,64 @@ export class DashboardPage extends BasePage {
   readonly checklistDialog = this.page.getByRole("dialog", { name: "Checklist", exact: true });
   readonly newSubTaskInput = this.checklistDialog.getByRole("textbox", { name: "Add a sub-task…", exact: true });
   readonly addSubTaskButton = this.checklistDialog.getByRole("button", { name: "Add", exact: true });
+  readonly supportingLinksDialog = this.page.getByRole("dialog", { name: "Links", exact: true });
+  readonly supportingLinkLabelInput = this.supportingLinksDialog.getByRole("textbox", {
+    name: "Label (e.g. Design assets)",
+    exact: true,
+  });
+  readonly supportingLinkTypeSelect = this.supportingLinksDialog.getByRole("combobox");
+  readonly supportingLinkUrlInput = this.supportingLinksDialog.getByRole("textbox", { name: "https://…", exact: true });
   /** The field of an item in edit mode has no accessible name and no placeholder. */
   readonly editSubTaskInput = this.checklistDialog.getByRole("textbox").and(this.page.locator(":not([placeholder])"));
 
+  private supportingLinksButton(title: string): Locator {
+    // The Links action has no accessible name; scope it to the observed chain icon in this row.
+    return this.titledRow(title)
+      .getByRole("button")
+      .filter({ has: this.page.locator('svg path[d^="M10 13a5 5 0 0 0 7.54"]') });
+  }
+
   private checklistText(text: string): Locator {
     return this.checklistDialog.getByText(text, { exact: true });
+  }
+
+  async openSupportingLinks(title: string) {
+    await this.findRecord({
+      search: this.searchInput,
+      text: title,
+      record: this.titledRow(title),
+    });
+    await this.supportingLinksButton(title).click();
+    await expect(this.supportingLinksDialog).toBeVisible();
+    await expect(this.supportingLinksDialog.getByText(title, { exact: true })).toBeVisible();
+    await expect(this.supportingLinksDialog.getByText(/Loading/)).toBeHidden({ timeout: 15_000 });
+  }
+
+  async addSupportingLink(label: string, url: string) {
+    await this.supportingLinkLabelInput.fill(label);
+    await this.supportingLinkTypeSelect.selectOption({ label: "Other" });
+    await this.supportingLinkUrlInput.fill(url);
+    const addButton = this.supportingLinksDialog.getByRole("button", { name: "Add", exact: true });
+    await expect(addButton).toBeEnabled();
+    await addButton.click();
+
+    const link = this.supportingLinksDialog.getByRole("link", { name: label, exact: true });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", url);
+  }
+
+  async verifySupportingLinkSaved(title: string, label: string, url: string) {
+    await this.page.reload();
+    await this.verifyDashboardLoaded();
+    await this.openSupportingLinks(title);
+    const link = this.supportingLinksDialog.getByRole("link", { name: label, exact: true });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", url);
+  }
+
+  async closeSupportingLinks() {
+    await this.supportingLinksDialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(this.supportingLinksDialog).toBeHidden();
   }
 
   /** buttonName is "Checklist" for an empty list, otherwise the progress shown in the row, e.g. "0/1". */
@@ -822,6 +903,24 @@ export class DashboardPage extends BasePage {
     await this.addSubTaskButton.click();
     await expect(this.checklistText(text)).toBeVisible();
     await expect(this.checklistText(`${progress} done`)).toBeVisible();
+  }
+
+  async setChecklistItemCompleted(text: string, completed: boolean) {
+    // The name says what a click will do, so it changes with the state: "complete" when open, "incomplete" when done.
+    const checkbox = (action: "complete" | "incomplete") =>
+      this.checklistDialog.getByRole("checkbox", { name: `Mark "${text}" ${action}`, exact: true });
+
+    // Not check()/uncheck(): the box changes only after the server has saved it, and those need it to change at once.
+    await checkbox(completed ? "complete" : "incomplete").click();
+    await expect(checkbox(completed ? "incomplete" : "complete")).toBeChecked({ checked: completed });
+  }
+
+  async verifyChecklistDialogProgress(progress: string) {
+    await expect(this.checklistText(`${progress} done`)).toBeVisible();
+  }
+
+  async verifyChecklistRowProgress(title: string, progress: string) {
+    await expect(this.titledRow(title).getByRole("button", { name: progress, exact: true })).toBeVisible();
   }
 
   async editChecklistItem(oldText: string, newText: string) {

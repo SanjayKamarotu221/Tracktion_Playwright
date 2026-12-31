@@ -19,7 +19,7 @@ const ROLES: RoleData[] = [
   { role: 'Super Admin', envPrefix: 'USER',     user: superAdminUser, project: 'Tracktion', group: 'Test Team' },
   { role: 'Admin',       envPrefix: 'ADMIN',    user: adminUser,      project: 'Tracktion', group: 'Test Team' },
   { role: 'Manager',     envPrefix: 'MANAGER',  user: managerUser,    project: 'Tracktion', group: 'Test Team' },
-  { role: 'Lead',        envPrefix: 'LEAD',     user: leadUser,       project: 'Tracktion', group: 'Test Team' },
+  { role: 'Lead',        envPrefix: 'LEAD',     user: leadUser,       project: 'Tracktion', group: 'Test GRP S' },
   { role: 'Employee',    envPrefix: 'EMPLOYEE', user: employeeUser,   project: 'QA Test',   group: 'Test Team' },
 ];
 

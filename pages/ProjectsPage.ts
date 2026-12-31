@@ -1,10 +1,12 @@
 
-import { Locator, expect, test, TestInfo } from "@playwright/test";
+import { Locator, Request, expect, test, TestInfo } from "@playwright/test";
 import { BasePage } from "./BasePage";
 
 export interface ListedProject {
   name: string;
   path: string;
+  completedItems?: number;
+  totalItems?: number;
 }
 
 export class ProjectsPage extends BasePage {
@@ -106,6 +108,13 @@ export class ProjectsPage extends BasePage {
     );
   }
 
+  async verifyCompletedHealthStatusBlocked() {
+    await expect(this.healthDropdown).toBeVisible();
+    await expect(
+      this.healthDropdown.getByRole("option", { name: "Completed", exact: true })
+    ).toBeDisabled();
+  }
+
   async verifyProjectUpdateComment(comment: string) {
     await expect(
       this.page.getByText(comment, { exact: true })
@@ -164,14 +173,40 @@ export class ProjectsPage extends BasePage {
     return this.readAllPages(
       () =>
         this.projectCards.evaluateAll((cards) =>
-          cards.map((card) => ({
-            name: card.querySelector("h2")?.textContent?.trim() ?? "",
-            path: card.getAttribute("href") ?? "",
-          }))
+          cards.map((card) => {
+            const progress = card.textContent?.match(/(\d+)\/(\d+) items complete/);
+            return {
+              name: card.querySelector("h2")?.textContent?.trim() ?? "",
+              path: card.getAttribute("href") ?? "",
+              completedItems: progress ? Number(progress[1]) : undefined,
+              totalItems: progress ? Number(progress[2]) : undefined,
+            };
+          })
         ),
       (project) => project.path,
       async () => parseInt(await this.loadedProjectCount.innerText(), 10)
     );
+  }
+
+  /** Opens a project whose linked action items are not all complete, without changing project data. */
+  async openProjectWithIncompleteItems(): Promise<ListedProject> {
+    const projects = await this.getListedProjects();
+    const project = projects.find(
+      (listed) =>
+        listed.totalItems !== undefined &&
+        listed.completedItems !== undefined &&
+        listed.completedItems < listed.totalItems
+    );
+    if (!project || project.completedItems === undefined || project.totalItems === undefined) {
+      throw new Error("No project with incomplete linked Action Items was found in the Projects list.");
+    }
+
+    await this.openProjectByPath(project.path, project.name);
+
+    const linkedItems = this.page.getByRole("listitem");
+    await expect(linkedItems).toHaveCount(project.totalItems);
+    await expect(linkedItems.filter({ hasText: "Completed" })).toHaveCount(project.completedItems);
+    return project;
   }
 
   /** Opens each project and tells whether the person is its owner or one of its members. */
@@ -365,6 +400,110 @@ async captureProjectHealthScreenshot(testInfo: TestInfo) {
     await this.updateComment.fill(comment);
     await expect(this.postUpdatesButton).toBeEnabled();
     await this.postUpdatesButton.click();
+  }
+
+  // ---------- Direct requests (role restriction at the backend) ----------
+
+  /** Runs a UI action and returns the write request that carried the comment. */
+  private async captureWrite(comment: string, action: () => Promise<void>): Promise<Request> {
+    const sent = this.page.waitForRequest(
+      (request) =>
+        ["POST", "PUT", "PATCH"].includes(request.method()) && (request.postData() ?? "").includes(comment)
+    );
+    await action();
+    const request = await sent;
+    const response = await request.response();
+    expect(response?.ok(), `saving "${comment}" through the UI`).toBe(true);
+    return request;
+  }
+
+  async postHealthUpdateCapturingRequest(status: string, comment: string): Promise<Request> {
+    const request = await this.captureWrite(comment, () => this.postProjectUpdate(status, comment));
+    expect(request.postData(), "the captured request should carry the health status").toContain(
+      this.getHealthValue(status)
+    );
+    return request;
+  }
+
+  async postCommentCapturingRequest(comment: string): Promise<Request> {
+    const request = await this.captureWrite(comment, () => this.postProgressComment(comment));
+    await this.verifyProjectUpdateComment(comment);
+    return request;
+  }
+
+  /**
+   * Sends the captured health update again, without the UI, with other values.
+   * The headers come from a request of the signed-in user; cookies come from the current session.
+   * Returns the HTTP status.
+   */
+  async sendHealthUpdateDirectly(
+    template: Request,
+    sender: Request,
+    from: { status: string; comment: string },
+    to: { status: string; comment: string }
+  ): Promise<number> {
+    const headers = Object.fromEntries(
+      Object.entries(await sender.allHeaders()).filter(
+        ([name]) => !name.startsWith(":") && !["cookie", "content-length", "host"].includes(name)
+      )
+    );
+    const data = (template.postData() ?? "")
+      .replace(this.getHealthValue(from.status), this.getHealthValue(to.status))
+      .replace(from.comment, to.comment);
+
+    const response = await this.page.request.fetch(template.url(), {
+      method: template.method(),
+      headers,
+      data,
+    });
+    return response.status();
+  }
+
+  async verifyHealthControlHidden() {
+    await expect(this.projectUpdateHealthHeading).toBeVisible();
+    await expect(this.updateComment).toBeVisible();
+    await expect(this.healthDropdown).toBeHidden();
+  }
+
+  /**
+   * For users without the health control: after a refresh, the badge next to the project name must still show
+   * the given health. When the server saved the comment of the direct request, that update must be listed too,
+   * so the health is read after the request took effect.
+   */
+  async verifyHealthUnchangedByDirectRequest(
+    projectName: string,
+    health: string,
+    directComment: string,
+    commentSaved: boolean
+  ) {
+    await this.page.reload();
+    const heading = this.selectedProjectHeading(projectName);
+    await expect(heading).toBeVisible({ timeout: 20_000 });
+    await expect(this.projectUpdateHealthHeading).toBeVisible();
+
+    const update = this.page.getByText(directComment, { exact: true });
+    if (commentSaved) await expect(update).toBeVisible();
+
+    await expect(
+      heading.locator("..").getByText(health, { exact: true }),
+      `project health should still be "${health}" after the direct request`
+    ).toBeVisible();
+    if (!commentSaved) await expect(update).toHaveCount(0);
+  }
+
+  /** Reloads and checks the saved health and which update comments are listed. */
+  async verifyHealthAndUpdates(status: string, present: string[], absent: string[]) {
+    await expect(async () => {
+      await this.page.reload();
+      for (const comment of present) {
+        await expect(this.page.getByText(comment, { exact: true })).toBeVisible({ timeout: 4_000 });
+      }
+      await expect(this.healthDropdown).toHaveValue(this.getHealthValue(status), { timeout: 4_000 });
+    }, "saved health update not shown after 30 s and several refreshes").toPass({ timeout: 30_000, intervals: [2_000] });
+
+    for (const comment of absent) {
+      await expect(this.page.getByText(comment, { exact: true })).toHaveCount(0);
+    }
   }
 
 }

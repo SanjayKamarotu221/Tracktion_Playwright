@@ -104,8 +104,13 @@ export class UsersPage extends BasePage {
   }
 
   async readDisplayName(email: string): Promise<string> {
-    await this.findUser(email);
-    return (await this.userRow(email).getByRole('cell').first().innerText()).trim();
+    let name = '';
+    // A late unfiltered response can replace the search result after the row was found, so search again then
+    await expect(async () => {
+      await this.findUser(email);
+      name = (await this.userRow(email).getByRole('cell').first().innerText({ timeout: 3_000 })).trim();
+    }).toPass({ timeout: 40_000, intervals: [1_000] });
+    return name;
   }
 
   async verifyNoUserManagement() {

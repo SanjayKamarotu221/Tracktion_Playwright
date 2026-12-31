@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, Locator } from "@playwright/test";
 import { BasePage } from "./BasePage";
 
 export class NewActionItemPop extends BasePage{
@@ -14,12 +14,12 @@ readonly selecttheAssigne =this.page.locator("//button[text()='Sanjay Kamarotu (
 readonly selecttheGRPAssigne =this.page.locator("//button[text()='Test GRP S (2 members)']");
 readonly noEndDateRadio = this.page.getByRole('radio', { name: 'No end date' });
 readonly selectPriority = this.page.getByRole('combobox',{name:'Priority '});
-readonly Clickoncreate = this.page.getByRole('button',{name:'Create'});
 readonly ClickonGroup = this.page.locator("//button[text()='Group']");
 readonly titleInput = this.dialog.getByRole('textbox', { name: 'Title *', exact: true });
 /** By id: its accessible name is the placeholder, which changes ("Select" / "Select a project first…"). */
 readonly individualAssigneeInput = this.dialog.locator('#ai-assignee');
 readonly projectInput = this.dialog.locator('#ai-project');
+readonly groupAssigneeInput = this.dialog.locator('#ai-group');
 /** Suggestions of the Project / Assignee fields, not the options of the native dropdowns. */
 readonly suggestions = this.dialog.locator('[role="option"]');
 readonly repeatSelect = this.dialog.getByRole('combobox', { name: 'Repeat', exact: true });
@@ -67,7 +67,7 @@ async Selectpriority() {
 }
 
 async Clickoncreatebutton() {
-  await this.Clickoncreate.click();
+  await this.createButton.click();
 }
 
 async SelectGRP() {
@@ -137,6 +137,58 @@ async verifyAssigneeBlank() {
   await expect(this.individualAssigneeInput).toBeEnabled();
   await expect(this.individualAssigneeInput, 'Assignee is blank by default').toHaveValue('');
   await expect(this.individualAssigneeInput, 'Assignee shows "Select"').toHaveAttribute('placeholder', 'Select');
+}
+
+private partialSearchTerm(options: string[], field: string): string {
+  for (const option of options) {
+    for (let start = 0; start < option.length; start += 1) {
+      for (let end = start + 2; end < option.length; end += 1) {
+        const term = option.slice(start, end).trim();
+        const matches = options.filter((candidate) => candidate.toLowerCase().includes(term.toLowerCase()));
+        if (matches.length > 0 && matches.length < options.length) return term;
+      }
+    }
+  }
+
+  throw new Error(`${field} suggestions do not contain a partial name that narrows the results`);
+}
+
+private async verifyTypeaheadFiltering(input: Locator, field: string) {
+  await input.click();
+  await expect(this.suggestions.first(), `${field} suggestions should open`).toBeVisible({ timeout: 10_000 });
+  const available = (await this.suggestions.allInnerTexts()).map((option) => option.trim()).filter(Boolean);
+  expect(available.length, `${field} should offer multiple choices`).toBeGreaterThan(1);
+
+  const term = this.partialSearchTerm(available, field);
+  await input.fill(term);
+  await expect(this.suggestions.first(), `${field} should show filtered suggestions`).toBeVisible();
+  const filtered = (await this.suggestions.allInnerTexts()).map((option) => option.trim()).filter(Boolean);
+  expect(filtered.length, `${field} should retain matching results`).toBeGreaterThan(0);
+  expect(filtered.length, `${field} should hide non-matching results`).toBeLessThan(available.length);
+  for (const option of filtered) {
+    expect(option.toLowerCase(), `${field} suggestion "${option}" should match "${term}"`).toContain(term.toLowerCase());
+  }
+
+  return { term, available: available.length, filtered: filtered.length };
+}
+
+async verifyIndividualAssigneeTypeahead() {
+  await this.dialog.getByRole('button', { name: 'Individual', exact: true }).click();
+  return this.verifyTypeaheadFiltering(this.individualAssigneeInput, 'Assign To users');
+}
+
+async verifyGroupAssigneeTypeahead() {
+  await this.dialog.getByRole('button', { name: 'Group', exact: true }).click();
+  return this.verifyTypeaheadFiltering(this.groupAssigneeInput, 'Assign To groups');
+}
+
+async verifyProjectTypeahead() {
+  return this.verifyTypeaheadFiltering(this.projectInput, 'Project');
+}
+
+async closeForm() {
+  await this.dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(this.dialog).toBeHidden();
 }
 
 async verifySubmitBlockedWithoutAssignee(title: string) {

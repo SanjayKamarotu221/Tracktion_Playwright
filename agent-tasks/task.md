@@ -1,1 +1,1 @@
-Hello Manager, I can see one test script is failing can you pllease fix that
+Hello Manager, can you please write the script for this test case ID TC-REG-002 execute it and let me know. Thankyou.
