@@ -29,7 +29,8 @@ reporter: [
 
   use: {
     baseURL: process.env.BASE_URL,
-    trace: 'on-first-retry',
+    // Off: a trace records the login request with the password, and CI uploads the reports of this public repo
+    trace: 'off',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
   },

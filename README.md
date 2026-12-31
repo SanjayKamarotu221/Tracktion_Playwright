@@ -75,7 +75,7 @@ npm run report            # Playwright HTML report
 npm run allure:serve      # Allure report
 ```
 
-Every test result carries **evidence screenshots** taken after each check passes (for example `Filter "Tracktion" - Individual assignments`), plus a **step screenshot** after every click and selection. Turn the step screenshots off with `ACTION_SCREENSHOTS=off`. Failed tests also keep a **screenshot and video**, and a **trace** is recorded on retry.
+Every test result carries **evidence screenshots** taken after each check passes (for example `Filter "Tracktion" - Individual assignments`), plus a **step screenshot** after every click and selection. Turn the step screenshots off with `ACTION_SCREENSHOTS=off`. Failed tests also keep a **screenshot and video**. Traces are off because they record the login password; type passwords only with `loginPage.enterPassword()` or `loginPage.login()`, never `fill()`, which shows them in the reports.
 
 ## CI (GitHub Actions)
 

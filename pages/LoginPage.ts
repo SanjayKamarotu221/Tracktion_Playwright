@@ -28,13 +28,29 @@ export class LoginPage extends BasePage {
   }
 
   /**
+   * Types the password without showing it in the reports: fill() would put the value in
+   * the step name (Fill "<password>"), which the HTML and Allure reports save as plain text.
+   */
+  async enterPassword(password: string) {
+    await expect(this.passwordInput).toBeEditable();
+    await this.passwordInput.evaluate((element, value) => {
+      const input = element as HTMLInputElement;
+      input.focus();
+      // The native setter, so that React notices the change
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }, password);
+  }
+
+  /**
    * Signs in and waits until the app leaves /login. If the login form shows an
    * error instead, fails with that message (e.g. "Invalid credentials"), so a bad
    * account or CI secret is reported directly rather than as a URL mismatch later.
    */
   async login(email: string, password: string, timeout = 20_000) {
     await this.emailInput.fill(email);
-    await this.passwordInput.fill(password);
+    await this.enterPassword(password);
     await this.signInButton.click();
 
     const outcome = await Promise.race([

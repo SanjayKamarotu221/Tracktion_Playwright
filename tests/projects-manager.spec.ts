@@ -18,7 +18,7 @@ test("Manager can view and post Project Updates", async (
   await expect(loginPage.emailInput).toHaveValue(managerUser.email);
 
   // Step 4: Enter Manager password and login
-  await loginPage.passwordInput.fill(managerUser.password);
+  await loginPage.enterPassword(managerUser.password);
   await loginPage.signInButton.click();
 
   // Step 5: Navigate to Projects
