@@ -214,7 +214,14 @@ export class DashboardPage extends BasePage {
     await deleteAction.click();
     const confirmation = this.page.getByRole("dialog", { name: "Delete action item", exact: true });
     await expect(confirmation).toContainText(`Delete "${title}"?`);
-    await confirmation.getByRole("button", { name: "Delete", exact: true }).click();
+    // The dialog closes before the server has deleted the item, and leaving the page then can cancel the delete
+    const [deleted] = await Promise.all([
+      this.page.waitForResponse(
+        (response) => response.request().method() === "DELETE" && response.url().includes("/api/action-items/")
+      ),
+      confirmation.getByRole("button", { name: "Delete", exact: true }).click(),
+    ]);
+    expect(deleted.ok(), `deleting "${title}" (HTTP ${deleted.status()})`).toBe(true);
     await expect(confirmation).toBeHidden();
 
     await this.openDashboard();
